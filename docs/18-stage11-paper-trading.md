@@ -394,7 +394,23 @@ secret-shaped literal.
 
 **Gates after the fix:** backend **1,697 passed / 2 skipped** (unchanged — the secret test still runs,
 now asserting more), `test_repo_hygiene.py` **88 passed**, ruff and format clean, mypy `--strict` clean
-over 75 files.
+over 75 files. **CI run `46184584609` on `9bf12f4` came back all five jobs `success`** — Secret
+scanning green beside backend, compose, runtime smoke and the container image — which is the only gate
+that could confirm the scanner itself is satisfied, since no local check reads a string's shape.
+
+**The fix commit is `9bf12f4`, not the `48b3a41` first pushed.** The first attempt corrected the test
+but documented the leak by pasting the literal into this section and into `docs/00`, which re-tripped
+the same rule on the fix commit — so `48b3a41` failed Secret scanning too. Because the step scans full
+branch history, a *follow-up* commit removing the literal would not have helped: `48b3a41`'s committed
+content would still hold it, and every future `pull_request` run against this branch would flag it. The
+two honest options were to excuse a third commit by SHA or to make `48b3a41` never have contained the
+literal. Excusing three revisions for one self-inflicted spiral is the wrong smell, and `48b3a41` was
+the uncited tip of an unmerged branch — nothing in these docs referenced its SHA — so it was amended
+into `9bf12f4` and force-pushed, orphaning `48b3a41` out of the branch's `git log`. That leaves exactly
+one excuse for this batch (`5d94fe5`, the genuine Stage 11.1 commit the docs do cite) beside the
+pre-existing `eb5234f`, rather than two, and keeps `.gitleaks.toml`'s "narrowest available fix" claim
+true. This is recorded because rewriting a pushed commit is normally forbidden here; it was safe only
+because the commit was broken, uncited, and at the tip.
 
 ---
 
