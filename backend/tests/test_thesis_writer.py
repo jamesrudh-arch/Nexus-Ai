@@ -373,8 +373,12 @@ class TestTheSeamIsSettledAndNothingMoved:
         declared = _protocol_methods()
         for name in ("get_decision", "get_dossier", "get_evidence_ref", "get_memory_item", "get_intent"):
             assert name in declared, f"{name} is not declared on OperationalStore"
-        assert len(declared) == 37, f"the protocol declares {len(declared)} methods, not the 36 it had "
-        "before F-29's addition"
+        # 36 before F-29 added `get_decision`, 37 after, and 42 since Stage 11.1 declared the paper
+        # blotter's five (`record_paper_order`, `record_paper_fill`, `paper_orders`, `paper_fills`,
+        # `paper_counts`) so that a store satisfying this Protocol can back a `SqlPaperLedger` and one
+        # that does not cannot. The number is pinned so the seam cannot grow quietly; F-29's addition is
+        # still exactly the one this test is about, and the five getters above are still all declared.
+        assert len(declared) == 42, f"the protocol declares {len(declared)} methods, not the 42 expected"
 
     def test_f29_the_declared_getter_answers_the_guard_it_was_declared_for(self, tmp_path: Path) -> None:
         """Declaring a method that returns the wrong thing would be worse than not declaring it."""

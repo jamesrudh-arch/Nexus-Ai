@@ -66,9 +66,11 @@ EXEMPT_COLUMNS: dict[str, str] = {
     "row_order": (
         "PostgreSQL-only, added at F-31: the insertion-order surrogate a server needs because it has "
         "no rowid. ctid is a physical address that moves under VACUUM, and core.ids.new_id embeds a "
-        "random uuid4, so the primary keys are not monotonic and cannot stand in. Five queries in "
-        "store/operational.py order by rowid and one of them is halt history, which boot recovery "
-        "derives state from, so the ordering has to be faithful rather than merely deterministic. "
+        "random uuid4, so the primary keys are not monotonic and cannot stand in. Seven queries in "
+        "store/operational.py order by rowid: one is halt history, which boot recovery derives state "
+        "from, and two are the paper blotter's, whose insertion order is what rebuild_from_fills "
+        "replays an account from — so the ordering has to be faithful rather than merely "
+        "deterministic. "
         "store/pg.py rewrites rowid to this column when the catalog declares it and refuses when it "
         "does not."
     ),
@@ -274,7 +276,7 @@ class TestSchemaFidelity:
     def test_every_exempt_column_is_declared_and_only_where_the_reason_says(self, tmp_path: Path) -> None:
         """An exemption that stops being needed is a lie about the schema, so it is checked both ways.
 
-        ``row_order`` must exist in the target on exactly the four tables whose queries order by
+        ``row_order`` must exist in the target on exactly the six tables whose queries order by
         rowid, and must not have spread to any other table. A column exempted but absent would mean
         the reason no longer describes the schema; one present but unexempted would fail the test
         above. This is the same discipline as the type map's coverage test.
@@ -282,8 +284,18 @@ class TestSchemaFidelity:
         pg = parse_postgres(_postgres_ddl())
         lt = read_sqlite(live_sqlite(tmp_path))
         declared_in = sorted(name for name, cols in pg.items() if "row_order" in cols)
-        assert declared_in == ["decision", "execution_result", "halt_event", "orders"], (
-            f"row_order must sit on exactly the four tables store/operational.py orders by rowid, "
+        assert declared_in == [
+            "decision",
+            "execution_result",
+            "halt_event",
+            "orders",
+            # Stage 11.1's paper blotter: `paper_orders()` and `paper_fills()` return "the last N in
+            # insertion order", and that ordering is what `rebuild_from_fills` replays an account
+            # from, so a server with no rowid has to carry a faithful surrogate for it.
+            "paper_fill",
+            "paper_order",
+        ], (
+            f"row_order must sit on exactly the six tables store/operational.py orders by rowid, "
             f"found on {declared_in}"
         )
         for name in declared_in:
@@ -337,6 +349,10 @@ class TestMigration0004:
         "0004_memory_fidelity": "4c7368d407bb1f180a79bcce3044d8a6f97e9eb7b677cc40c35932a66ca22bb6",
         "0005_memory_beliefs": "4520e5b5e259eb4c868b70d1bfdc5ebdbac58f32d7083ea00cc4e980ac789c28",
         "0006_memory_expiry": "f54eecd2c3f6c2c633223a6c531d63be50bc4d1867f3815a2ce8b1821c43fedb",
+        # Measured from the migration itself rather than retyped: `Migration.checksum` is sha256 of
+        # its own SQL, so this line is what 0007 hashes to and any edit to that SQL moves it. Adding
+        # the line is the normal case the comment above describes; editing one already here is not.
+        "0007_paper_ledger": "7d24b50142906f2ea399c11432470795ccd86aff3e32052ac42c9da56947e82b",
     }
 
     def test_no_applied_migration_was_edited(self) -> None:
@@ -596,10 +612,14 @@ class TestMigration0006:
         report = store.migrations
         assert report is not None
         assert [item.version for item in report.applied] == [m.version for m in MIGRATIONS]
-        assert [item.version for item in report.applied][-2:] == [
+        assert [item.version for item in report.applied][-3:] == [
             "0005_memory_beliefs",
             "0006_memory_expiry",
-        ], "0006 is last, and forward-only means it cannot be inserted earlier"
+            # 0007 lands after 0006 even though its subject is the trading path rather than memory:
+            # forward-only ordering is a property of the log, not of the subject matter, so a
+            # migration about paper trading still cannot be inserted earlier than one already applied.
+            "0007_paper_ledger",
+        ], "0006 precedes 0007, and forward-only means neither can be inserted earlier"
         assert report.skipped == (), [s.reason for s in report.skipped]
         store.close()
 

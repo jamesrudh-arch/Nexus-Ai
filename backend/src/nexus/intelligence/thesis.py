@@ -31,8 +31,9 @@ was about does not bite here. A wrapper that forwards cannot lack a method the p
 Phase 2 and ``get_intent``, ``get_dossier``, ``get_evidence_ref`` and ``get_memory_item`` are all
 declared. Nothing noticed because nothing wrote a decision: it is a writer that has to ask whether an id
 is already taken, and this one is the first. Declaring it moves no signature and adds no behaviour — the
-method already existed with exactly that shape — and the protocol now declares 37 methods where it
-declared 36.
+method already existed with exactly that shape — and that change took the protocol from 36 declared
+methods to 37. (Stated as the step it was rather than as a live count: the protocol has since grown,
+and a historical sentence that reads as a current total goes stale without anyone editing it.)
 
 **F-28, which this writer exists to not have.** ``decision.recorded`` has two producers and they disagree
 about what the event carries. ``save_decision`` reaches the projection through ``asdict(record)``, which

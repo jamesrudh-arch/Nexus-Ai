@@ -12,15 +12,33 @@ It is a **separate process from the API**, and that is a deliberate shape rather
   connection is allowed and nothing else.
 * A crash in the loop must not take the audit-serving API down with it, and the reverse.
 
-**What connects this process to the API, stated precisely because the obvious claim is false.** Both
-read the same settings, and both write the same Parquet archive when they are configured with the same
-``archive_root``, so the quotes this runner observes are the quotes the API can re-read. They do **not**
-share a store: this runner constructs no operational store and no audit log, and its blotter lives in an
-``InMemoryPaperLedger``. The API's ``/v1/paper`` routes serve *its own* in-process platform, with its own
-ledger, so a dashboard reading those routes does **not** show what this runner is doing. Two independent
-machines, each honest about its own state, until a persistent ledger behind the existing ``PaperLedger``
-protocol lets them share one — recorded as **F-44**, and the reason this runner prints a full report on
-every cycle and on exit rather than assuming someone else will read it later.
+**What connects this process to the API, stated precisely because the obvious claim is not the true
+one.** Both read the same settings, and both write the same Parquet archive when they are configured
+with the same ``archive_root``, so the quotes this runner observes are the quotes the API can re-read.
+As of Stage 11.1 they also share **one blotter**: ``run()`` opens the operational store through
+``nexus.store.factory`` — the same derivation ``create_app`` uses, so the two cannot drift onto
+different files — and hands the engine a ``SqlPaperLedger``. Simulated orders and fills therefore land
+in ``paper_order``/``paper_fill``, survive this process, and are what the API's ``/v1/paper/orders`` and
+``/v1/paper/fills`` routes serve. That closes **F-44**.
+
+**What it still does not share, and the reason is a constraint rather than an omission.** This
+process writes no audit records. ``AuditLog`` seeds its ``HashChain`` from the store at
+construction and then holds ``last_hash`` and ``seq`` in process memory, so two processes that
+boot together seed the same ``seq`` — and ``audit_log.seq`` is the primary key in both engines,
+so the second to write is **refused**: measured as ``IntegrityError: UNIQUE constraint failed:
+audit_log.seq``, with one record on disk and a chain that still verifies. The chain is
+single-writer by constraint rather than by convention, and this runner honours that by not
+attempting it: the API keeps the single chain writer, and this runner's simulated trades reach
+the chain through the blotter rows the API serves. Recorded as **F-46**: sharing a database
+does not make sharing an append-only chain possible, and the failure mode is a refused write
+on the first simulated trade rather than a corrupted history.
+constraint that no amount of database sharing removes.
+
+**What is still two machines.** The API's own paper platform runs its own loop, and that loop has no
+feeder in its process — F-45, which the dashboard now discloses rather than hides. This runner is what
+supplies quotes. Sharing the blotter means the API can *show* this runner's trades; it does not mean the
+API's loop is fed. The runner prints a full report on every cycle and on exit for the operator who is
+watching this process rather than the dashboard.
 
 **What it refuses to do.** It checks the phase gate and the live-trading flag at startup and exits if
 either would permit a real order, because a process that has been given venue symbols and an outbound
@@ -143,12 +161,14 @@ class PaperRunner:
         registry: InstrumentRegistry | None = None,
         verbose: bool = True,
         feed_spec: str = "",
+        ledger: Any | None = None,
     ) -> None:
         self._settings = settings
         self._feeds = feeds
         self._poll = poll_seconds
         self._feed_spec = feed_spec
         self._verbose = verbose
+        self._ledger = ledger
         self._stop = asyncio.Event()
         self._adapters: dict[str, Any] = {}
         self._cycles = 0
@@ -180,6 +200,15 @@ class PaperRunner:
                     refuse_delayed_data=bool(settings.paper_refuse_delayed_data),
                 )
             ),
+            # `ledger=None` keeps the engine's bounded in-process blotter, which reports
+            # `durable: false`. `run()` — the CLI composition root — passes the store-backed one.
+            # Opening a database here instead would make every construction of this class create a
+            # file and apply seven migrations to it, including the constructions that only ever
+            # ask `parse_feed` a question — and `tests/conftest.py`'s autouse `_isolated_cwd`
+            # means that file lands in the test's own tmp directory rather than the repository,
+            # so it would be slow and surprising rather than dirty. Either way the durable path is
+            # a choice the caller makes, not a side effect of asking for a runner.
+            ledger=ledger,
         )
         self._analyzer = QuoteFlowAnalyzer(
             AnalysisConfig(
@@ -376,6 +405,9 @@ class PaperRunner:
             "faults": list(self._faults[-20:]),
             "stats": self._loop.stats().to_dict(),
             "account": snapshot.to_dict(),
+            "ledger": self._ledger.describe()
+            if self._ledger is not None
+            else {"backend": "memory", "durable": False},
             "simulated": True,
             "environment": "PAPER",
         }
@@ -400,11 +432,31 @@ class PaperRunner:
 
 async def run(spec: str, *, cycles: int | None, poll: float, bounded: bool = False) -> int:
     settings = Settings()
+
+    # The blotter is opened here, through the same derivation `create_app` uses, so this process and
+    # the API write one database rather than two that happen to agree (F-44). A second copy of that
+    # derivation would be the ordinary way this claim goes false: both processes keep starting, keep
+    # reporting healthy and keep serving results — from different files.
+    #
+    # `audit=None` is deliberate and load-bearing. Two processes may share a database; they may
+    # not both append to the audit chain. `AuditLog` seeds its `HashChain` from the store at
+    # construction and holds `last_hash` and `seq` in process memory, so two processes booting
+    # together seed the same `seq` — and `audit_log.seq` is the primary key in both engines, so
+    # the second writer is refused with `IntegrityError: UNIQUE constraint failed:
+    # audit_log.seq` (measured, not assumed). Passing an audit log here would not corrupt
+    # history; it would raise on the first simulated trade. So this process writes rows and the
+    # API keeps the single chain writer — recorded as F-46.
+    from nexus.store.factory import open_operational_store
+    from nexus.store.paper import SqlPaperLedger
+
+    store = open_operational_store(settings)
+    ledger = SqlPaperLedger(store)
     runner = PaperRunner(
         settings=settings,
         feeds=parse_feed(spec),
         poll_seconds=poll,
         feed_spec=spec,
+        ledger=ledger,
     )
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -412,7 +464,17 @@ async def run(spec: str, *, cycles: int | None, poll: float, bounded: bool = Fal
             loop.add_signal_handler(sig, runner.stop)
         except NotImplementedError:  # pragma: no cover - Windows has no signal handlers
             signal.signal(sig, lambda *_: runner.stop())
-    await runner.run(max_cycles=cycles)
+    try:
+        await runner.run(max_cycles=cycles)
+    finally:
+        # Closed after the run, not before the exit code is decided: the blotter has to be committed
+        # and the connection released whatever the outcome, including the exit-4 path below. A store
+        # left open in a process that is about to exit holds a WAL checkpoint back, and the next
+        # process to open the same file is the one that pays for it.
+        close = getattr(store, "close", None)
+        if close is not None:
+            with contextlib.suppress(Exception):
+                close()
     if bounded and runner.quotes_seen == 0:
         # A bounded run that observed nothing is a failed run, whatever the reason: it is the shape
         # a compose healthcheck, a CI job or a cron entry sees, and exit 0 would report success for a

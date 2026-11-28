@@ -120,13 +120,22 @@ class PaperPlatform:
 
 
 def build_paper_platform(
-    settings: Any, *, halt: Any | None = None, audit: Any | None = None, events: Any | None = None
+    settings: Any,
+    *,
+    halt: Any | None = None,
+    audit: Any | None = None,
+    events: Any | None = None,
+    ledger: Any | None = None,
 ) -> PaperPlatform:
     """Assemble the platform from configuration.
 
     Nothing here reads a credential or opens a connection. If ``paper_enabled`` is false the engine
     and loop are still built — so the routes can answer "disabled" truthfully rather than 404 — but
     the background worker is never started.
+
+    ``ledger`` decides whether the blotter outlives the process. Omitted, the engine keeps a bounded
+    in-process log that says ``durable: false``; passed the store-backed ledger, the same routes are
+    served from the database and every process reading it sees the same trades.
     """
     starting = Decimal(str(settings.paper_starting_cash))
     account = PaperAccount(
@@ -156,7 +165,17 @@ def build_paper_platform(
             confidence_high=Decimal(str(settings.paper_confidence_high)),
         )
     )
-    engine = PaperTradingEngine(account=account, fill_model=fill_model, halt=halt, audit=audit, events=events)
+    # `ledger=None` gives the engine its bounded in-process default, which reports `durable: false`.
+    # Passing the store-backed one is what makes a paper result survive a restart and be visible to
+    # every process reading the same database (F-44).
+    engine = PaperTradingEngine(
+        account=account,
+        fill_model=fill_model,
+        halt=halt,
+        ledger=ledger,
+        audit=audit,
+        events=events,
+    )
     watchlist = tuple(part.strip() for part in str(settings.paper_watchlist or "").split(",") if part.strip())
     loop = PaperTradingLoop(
         engine=engine,
@@ -347,19 +366,55 @@ def register_paper_routes(app: FastAPI, platform: PaperPlatform) -> None:
 
     @app.post("/v1/paper/reset", tags=["paper"])
     def paper_reset() -> dict[str, Any]:
-        """Return the account to its starting capital.
+        """Return the account to its starting capital — and say what that does not touch.
 
-        A reset discards the simulated history of *this* process. It is the reason a paper result
-        must never be quoted without its account id and start time: a curve can be restarted, and a
-        restart that looked like a recovery would otherwise be indistinguishable from one.
+        A reset replaces the account, which is a *projection*, and clears the engine's idempotency map.
+        It does not delete the blotter, and now that the blotter is durable that difference is
+        observable rather than theoretical: the rows this platform wrote are still in ``paper_order``
+        and ``paper_fill`` after the reset, still served by ``/v1/paper/orders`` and ``/v1/paper/fills``,
+        and still replayable by ``rebuild_from_fills``.
+
+        Not deleting them is the decision, not an oversight. The ledger is the system of record and the
+        account a projection of it, so a control that returned capital to its starting balance by
+        destroying the evidence of what it was returned from could not be audited — and "a paper result
+        must never be quoted without its account id and start time" is precisely the rule that would
+        become unenforceable. The reset is therefore recorded by what it leaves behind: the account's
+        ``created_at`` moves, the blotter does not, and the response reports both so a caller sees the
+        boundary instead of inferring it.
+
+        The consequence is stated rather than hidden, and recorded as **F-47**: across a reset the
+        projection and the record disagree permanently, because the blotter is append-only and carries
+        no reset marker. Rebuilding from the blotter after a reset reproduces the *pre-reset* account,
+        and the only thing that says a reset happened is the account's ``created_at`` being later than
+        the last fill's ``filled_at``. Before this batch the disagreement was invisible — both the
+        account and the blotter were in-process and both were cleared — so making the blotter durable is
+        what turned a non-question into a finding.
         """
         starting = Decimal(str(platform.engine.account.starting_cash))
+        orders_before, fills_before = (
+            len(platform.engine.orders(limit=100_000)),
+            len(platform.engine.fills(limit=100_000)),
+        )
         platform.loop.stop()
         platform.engine.reset()
+        orders_after = platform.engine.orders(limit=100_000)
+        fills_after = platform.engine.fills(limit=100_000)
         return {
             "reset": True,
             "simulated": True,
             "environment": "PAPER",
             "starting_cash": str(starting),
             "account": platform.engine.snapshot().to_dict(),
+            # What the reset did not touch: equal before and after by construction, and published
+            # because a control whose side effects a caller has to guess is a control that gets
+            # misused. An operator who believes this discarded the history will quote the rebuilt
+            # curve as a fresh one, which is the mistake the account id and start time rule exists to
+            # prevent.
+            "blotter_retained": {
+                "orders": len(orders_after),
+                "fills": len(fills_after),
+                "orders_before_reset": orders_before,
+                "fills_before_reset": fills_before,
+                "deleted": 0,
+            },
         }

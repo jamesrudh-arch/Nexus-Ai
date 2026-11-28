@@ -26,7 +26,7 @@
 | `docs/15-stage8-intelligence-memory.md` | Stage 8 — intelligence memory: dossiers, evidence, beliefs, findings F-15…F-30 |
 | `docs/16-stage9-candidate-thesis.md` | Stage 9 — candidate thesis, decision verbs, the confidence band (D-057) |
 | `docs/17-postgres-cutover-audit.md` | The PostgreSQL cutover (D-058) — executed migrations against a real server, credential sweep, findings F-31…F-40 |
-| `docs/18-stage11-paper-trading.md` | Stage 11 — **the paper trading platform and the dashboard frontend** (D-059): what it simulates and what it refuses to, the measurements, findings F-41…F-44, questions Q-6…Q-9 |
+| `docs/18-stage11-paper-trading.md` | Stage 11 — **the paper trading platform and the dashboard frontend** (D-059) — and Stage 11.1, **the durable paper blotter** (D-060): what it simulates and what it refuses to, the measurements, findings F-41…F-47, questions Q-6…Q-10 all ruled |
 | `backend/` | `nexus-core` Python package: config, audit chain, secrets, events, data gates, risk engine, live-authority gate, halt, gateway, API — plus Phase 3 `instruments/`, `ingestion/`, `archive/`, `data/records.py`, Stage 6 `store/` (durable operational state, migrations, fail-closed boot recovery, and PostgreSQL as a second engine behind `NEXUS_DATABASE_URL`), Stage 8 `intelligence/`, and **Stage 11 `paper/`** (fill model, account book, engine, real-time analyzer, loop, runner) |
 | `frontend/` | The dashboard — Next.js 15 / React 18 / TypeScript / Tailwind, the stack `docs/03` §3.5 ruled. Four of the fifteen ruled pages built against real endpoints (Command Centre, the paper bench, Execution Room, Portfolio & Risk) plus Settings & Governance; the rest listed as staged. Requests only relative `/api/*` paths, which `next.config.mjs` proxies to the backend |
 | `docker-compose.yml`, `infra/`, `.github/workflows/ci.yml` | $0 self-hosted stack (NATS, Valkey, MinIO, Caddy, Prometheus/Grafana/Loki; Postgres+Timescale is an **opt-in `postgres` profile** per R-1/D-042 — SQLite + Parquet are the single-node system of record) + free CI |
@@ -35,11 +35,19 @@
 
 The API and the paper loop are **two processes on purpose**: the API is request/response, while a
 real-time loop must keep polling across an API redeploy, and a crash in either must not take the other
-down. Both read the same settings and both write the same Parquet archive, so the quotes the runner
-observes are the quotes the API can re-read — but they do **not** share a blotter. The runner's ledger is
-in-process, and `/v1/paper` serves the API's own platform, so the dashboard does not yet show what the
-standalone runner is doing. That is **F-44**, `OPEN`, and `docs/18` §7.1 states it rather than hiding it:
-the runner prints a full report every cycle and on exit because nothing else reads it later.
+down. Both read the same settings, both write the same Parquet archive — so the quotes the runner
+observes are the quotes the API can re-read — and since Stage 11.1 both write **one blotter**: the
+runner opens its store through the same derivation `create_app` uses, so its simulated orders and fills
+land in `paper_order`/`paper_fill` and `/v1/paper/orders` and `/v1/paper/fills` serve them. That closed
+**F-44** (`docs/18` §7.6); the demonstration is a runner process writing three trades to a database the
+running API already held open, then exiting, with the API still serving all three (§5.8).
+
+Two things that closure does **not** do, both stated rather than left to be discovered. The API's own
+loop is still unfed in its own process — **F-45**, by design, disclosed in every response and rendered
+by the dashboard — because sharing a blotter is not sharing a feed. And the runner still writes no audit
+records: `audit_log.seq` is the primary key in both engines, so a second process appending to the chain
+is refused outright rather than merged (**F-46**, `OPEN`). The runner therefore prints a full report
+every cycle and on exit, for the operator watching that process rather than the dashboard.
 
 ```bash
 # backend — SQLite by default (a PostgreSQL server is not $0, D-019)
@@ -128,7 +136,8 @@ See `docs/02-feasibility-report.md` §3 for full matrix with sources.
 - ✅ Stage 9.1 — candidate thesis approved (D-057); F-26 answered and still `OPEN`
 - ✅ **PostgreSQL cutover built and audited** (D-058, `docs/17`) — SQLite stays the dev/test default because a server is not $0; F-35…F-38 and F-40 remain `OPEN`
 - 🔶 **Stage 11 — paper trading platform + dashboard frontend: delivered, `AWAITING REVIEW`** (D-059 recorded for ratification, `docs/18`) — F-41…F-43 `CLOSED`, **F-44 `OPEN`** (the paper ledger is in-process, so a restart loses the blotter), and **Q-6 needs a ruling** on the route gate that was lexical and is now semantic for the paper namespace
-- ⏭️ Next: persist the paper ledger (F-44), then the remaining eleven dashboard pages **behind** their data rather than ahead of it; Phase 4 venue certification against demo/paper accounts only (still $0)
+- 🔶 **Stage 11.1 — the durable paper blotter: delivered** (D-060 ruled Q-6…Q-10, `docs/18` §5.8/§7.6) — F-44 `CLOSED`; F-46 and F-47 raised by the closure and `OPEN`
+- ⏭️ Next: rule F-46 (who writes the audit chain when two processes share a database) and F-47 (a reset marker in the blotter), then the remaining eleven dashboard pages **behind** their data rather than ahead of it; Phase 4 venue certification against demo/paper accounts only (still $0)
 
 **No live trading until Phases 0–9 gates pass + Nigerian legal review + separate live-authority approval.**
 

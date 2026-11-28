@@ -217,10 +217,22 @@ services:
       NEXUS_OWNER_LIVE_AUTHORITY_GRANTED: "false"
       NEXUS_MODEL_ALLOW_PAID_APIS: "false"           # D-019
       # The same archive root `core` uses, so the quotes this loop observes are the quotes the API can
-      # re-read. The archive is the runner's only durable output: it constructs no store and no audit
-      # log, and its blotter is in-process (F-44), so a dashboard reading the API's /v1/paper routes
-      # does not show this process. Stated here because it is the kind of thing a deployment assumes.
+      # re-read. The archive was the runner's only durable output until Stage 11.1; it now shares the
+      # blotter too, through the same NEXUS_DATABASE_URL as `core` (F-44 closed).
       NEXUS_ARCHIVE_ROOT: /app/data/archive
+      # The same variable, the same default and the same volume as `core`, because "both processes write
+      # one blotter" is a property of the deployment and not only of the code: `run()` opens its store
+      # through nexus.store.factory, the derivation create_app uses, so pointing these two services at
+      # different files is the only way to break it — and it would break silently, since both processes
+      # still start, still report healthy and still serve results. A PostgreSQL DSN here is honoured by
+      # both, so the shared-blotter property survives the R-1 engine choice rather than depending on it.
+      #
+      # This runner writes **rows, not audit records**, and that is a constraint rather than an omission:
+      # audit_log.seq is the primary key in both engines, so a second process appending to the chain is
+      # refused outright (IntegrityError: UNIQUE constraint failed: audit_log.seq) rather than merged.
+      # `core` keeps the single chain writer; the runner's simulated trades reach the chain through the
+      # blotter rows `core` serves (F-46).
+      NEXUS_DATABASE_URL: ${NEXUS_DATABASE_URL:-sqlite:///./data/nexus.db}
       NEXUS_DATA_SOURCES_ENABLED: "bybit-public,okx-public,binance-vision,dukascopy"
       NEXUS_PAPER_ENABLED: "true"
       # okx-public is the one free real-time source whose seeded mapping is at DATA_AVAILABLE. Bybit's
@@ -231,8 +243,21 @@ services:
       NEXUS_PAPER_FEED: ${NEXUS_PAPER_FEED:-okx-public:BTC-USDT-SWAP}
       NEXUS_PAPER_POLL_SECONDS: ${NEXUS_PAPER_POLL_SECONDS:-5.0}
     volumes:
-      # Only the archive. The runner writes no database, so mounting core-data would advertise a
-      # shared store that does not exist; F-44 is the finding that would change that.
+      # The archive, and core-data beside it. core-data is what makes the blotter shared rather than
+      # merely configured: without it the runner's ./data/nexus.db would live in its own container
+      # filesystem and be discarded on every recreate, which is F-44's original complaint with an extra
+      # step. Both services mount the same named volume at the same path, so they open the same file.
+      #
+      # Ordering does not matter and neither process waits for the other. Whichever opens the database
+      # first applies the migrations; the runner applies all but 0003_audit_append_only, which is
+      # *reported as skipped* rather than fatal because it protects a table only the audit store
+      # creates, and `core` applies it on its own boot. That deferral is the designed behaviour of a
+      # migration with `requires=`, not a race.
+      #
+      # SQLite's WAL mode needs shared memory, so this holds on a local named volume and would not on a
+      # network filesystem (NFS/SMB). If core-data is ever backed by one, this pair needs PostgreSQL —
+      # which NEXUS_DATABASE_URL already supports without editing this file.
+      - core-data:/app/data
       - archive-data:/app/data/archive
     deploy:
       resources:
