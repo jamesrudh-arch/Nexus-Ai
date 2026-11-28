@@ -234,6 +234,19 @@ class OperationalStore(Protocol):
 
     def save_fill(self, payload: Mapping[str, Any], *, audit_ref: str | None = None) -> None: ...
 
+    # -- the paper blotter (F-44). Declared here rather than left to duck-typing because both
+    # -- drivers inherit them from the shared base, so the seam's promise covers them: a store that
+    # -- satisfies this Protocol can back a `SqlPaperLedger`, and one that does not cannot.
+    def record_paper_order(self, payload: Mapping[str, Any]) -> None: ...
+
+    def record_paper_fill(self, payload: Mapping[str, Any]) -> None: ...
+
+    def paper_orders(self, *, limit: int = 200) -> tuple[dict[str, Any], ...]: ...
+
+    def paper_fills(self, *, limit: int = 500) -> tuple[dict[str, Any], ...]: ...
+
+    def paper_counts(self) -> tuple[int, int]: ...
+
     def save_execution_result(self, payload: Mapping[str, Any], *, audit_ref: str | None = None) -> None: ...
 
     def save_halt_event(
@@ -893,6 +906,151 @@ class SqlOperationalStore:
             for key in ("quantity", "price", "fee_quote"):
                 item[key] = decimal_or_none(item.get(key))
             item["is_maker"] = None if item.get("is_maker") is None else bool(item["is_maker"])
+            out.append(item)
+        return tuple(out)
+
+    # -- the paper trading blotter (F-44, D-060 ruling Q-7) ---------------
+    #
+    # These four methods live in the shared base rather than in a driver-specific subclass, on the same
+    # reasoning as the other 37: a second copy of the statements is a second thing to drift, and
+    # `tests/test_schema_fidelity.py` exists because the two schemas did exactly that once.
+    #
+    # They are not `save_order`/`save_fill` and they do not touch the `orders`/`fills` tables. Those are
+    # the live trading path's projections: they carry `venue_order_id`, `venue_trade_id` and
+    # `funding_quote`, they reference `trade_intent`, and neither has a `simulated` column — so a
+    # simulated order written among real ones could not be told from them by any query. A blotter that
+    # can be misread as live is worse than no blotter.
+    #
+    # Every value is stored verbatim as text and read back unchanged, because the contract of
+    # `PaperLedger` is that `paper_orders()`/`paper_fills()` return what `record_paper_*` was given:
+    # the engine's payload is already the exact decimal string form, and `rebuild_from_fills` parses
+    # those strings back into Decimals to reproduce the account. A NUMERIC column would drop trailing
+    # zeros (F-38, still open) and a TIMESTAMPTZ column would return a different representation of the
+    # time than the one recorded, so a paper result could fail a byte-identical comparison against the
+    # audit record that describes it.
+
+    def record_paper_order(self, payload: Mapping[str, Any]) -> None:
+        """Persist one simulated order exactly as the paper engine produced it."""
+        order_id = str(payload.get("order_id") or "")
+        if not order_id:
+            raise PersistenceError("a paper order cannot be persisted without an order_id")
+        assert_no_secrets(dict(payload))
+        with self._transaction() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO paper_order
+                   (order_id, account_id, intent_id, instrument_id, venue, side, status, order_state,
+                    quantity, filled_quantity, average_price, total_commission, no_fill_reason,
+                    reasons, mark, simulated, environment, at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    order_id,
+                    str(payload.get("account_id") or ""),
+                    str(payload.get("intent_id") or ""),
+                    str(payload.get("instrument_id") or ""),
+                    str(payload.get("venue") or ""),
+                    str(payload.get("side") or ""),
+                    str(payload.get("status") or ""),
+                    str(payload.get("order_state") or ""),
+                    _num(payload.get("quantity")) or "0",
+                    _num(payload.get("filled_quantity")) or "0",
+                    _num(payload.get("average_price")),
+                    _num(payload.get("total_commission")),
+                    _text(payload.get("no_fill_reason")),
+                    _json_list(payload.get("reasons")),
+                    _num(payload.get("mark")),
+                    _int_bool(payload.get("simulated", True)),
+                    str(payload.get("environment") or "PAPER"),
+                    _text(payload.get("at")) or iso_utc(utc_now()),
+                ),
+            )
+
+    def record_paper_fill(self, payload: Mapping[str, Any]) -> None:
+        """Persist one simulated fill exactly as the fill model produced it.
+
+        The fill carries the quote it executed against — ``reference_price``, ``bid_at_fill``,
+        ``ask_at_fill``, ``quote_source``, ``quote_observed_at`` — and those columns are the reason a
+        paper result can be audited at all: they are what makes "executed against real data" checkable
+        after the fact rather than a claim in a docstring.
+        """
+        fill_id = str(payload.get("fill_id") or "")
+        order_id = str(payload.get("order_id") or "")
+        if not fill_id or not order_id:
+            raise PersistenceError("a paper fill cannot be persisted without a fill_id and an order_id")
+        assert_no_secrets(dict(payload))
+        with self._transaction() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO paper_fill
+                   (fill_id, order_id, instrument_id, venue, side, quantity, price, commission,
+                    currency, reference_price, bid_at_fill, ask_at_fill, quote_source,
+                    quote_observed_at, latency_ms, slippage_bps_applied, simulated, filled_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    fill_id,
+                    order_id,
+                    str(payload.get("instrument_id") or ""),
+                    str(payload.get("venue") or ""),
+                    str(payload.get("side") or ""),
+                    _num(payload.get("quantity")) or "0",
+                    _num(payload.get("price")) or "0",
+                    _num(payload.get("commission")) or "0",
+                    str(payload.get("currency") or ""),
+                    _num(payload.get("reference_price")) or "0",
+                    _num(payload.get("bid_at_fill")),
+                    _num(payload.get("ask_at_fill")),
+                    str(payload.get("quote_source") or ""),
+                    _text(payload.get("quote_observed_at")),
+                    int(payload.get("latency_ms") or 0),
+                    _num(payload.get("slippage_bps_applied")) or "0",
+                    _int_bool(payload.get("simulated", True)),
+                    _text(payload.get("filled_at")) or iso_utc(utc_now()),
+                ),
+            )
+
+    def paper_counts(self) -> tuple[int, int]:
+        """How many simulated orders and fills the blotter holds.
+
+        ``describe()`` publishes these, and publishing them by counting rows returned would fetch the
+        whole blotter on every status read — which is a query whose cost grows with the history it
+        reports on. Two `COUNT(*)`s answer the same question without it.
+        """
+        orders = self._query("SELECT COUNT(*) AS n FROM paper_order")
+        fills = self._query("SELECT COUNT(*) AS n FROM paper_fill")
+        return (int(orders[0]["n"]) if orders else 0, int(fills[0]["n"]) if fills else 0)
+
+    def paper_orders(self, *, limit: int = 200) -> tuple[dict[str, Any], ...]:
+        """The last ``limit`` simulated orders, oldest first.
+
+        "Last N in insertion order" is what `InMemoryPaperLedger.orders` returns, and matching it is
+        what lets the two implementations stand behind one protocol: a caller switching between them
+        sees the same list. Insertion order is the ordering `rebuild_from_fills` depends on to
+        reproduce an account, so it has to be faithful rather than merely deterministic.
+        """
+        # The ordering is written `rowid`, which `store/pg.py` rewrites to the `row_order` surrogate
+        # the PostgreSQL target declares, driven by the catalog rather than by a list kept there.
+        #
+        # `INSERT OR REPLACE` churns SQLite's rowid on a re-save — the divergence
+        # `tests/test_postgres_store.py::test_an_upsert_preserves_the_surrogate_where_sqlite_churns_rowid`
+        # records for the live tables, where a save can repeat. It is inert here: the blotter writes
+        # each key exactly once, because `_persist` runs once per execution result, an idempotent
+        # replay does not persist at all, and every order_id and fill_id is freshly generated. So the
+        # ordering these reads return is insertion order on both engines.
+
+        rows = self._query("SELECT * FROM paper_order ORDER BY rowid DESC LIMIT ?", (int(limit),))
+        out: list[dict[str, Any]] = []
+        for row in reversed(rows):
+            item = dict(row)
+            item["reasons"] = list(_str_tuple(item.get("reasons")))
+            item["simulated"] = bool(item.get("simulated"))
+            out.append(item)
+        return tuple(out)
+
+    def paper_fills(self, *, limit: int = 500) -> tuple[dict[str, Any], ...]:
+        """The last ``limit`` simulated fills, oldest first — the input `rebuild_from_fills` needs."""
+        rows = self._query("SELECT * FROM paper_fill ORDER BY rowid DESC LIMIT ?", (int(limit),))
+        out: list[dict[str, Any]] = []
+        for row in reversed(rows):
+            item = dict(row)
+            item["simulated"] = bool(item.get("simulated"))
             out.append(item)
         return tuple(out)
 

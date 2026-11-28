@@ -530,6 +530,88 @@ _MEMORY_EXPIRY = """
 ALTER TABLE memory_item ADD COLUMN expires_at TEXT;
 """
 
+_PAPER_LEDGER = """
+-- 0007: the paper trading platform's durable blotter (Stage 11.1, D-060 ruling Q-7, closing F-44).
+--
+-- F-44 found that `InMemoryPaperLedger` was the only implementation, so a restart of the paper runner
+-- lost the blotter: the audit chain kept its record of each simulated trade, but the account could not
+-- be rebuilt, because `rebuild_from_fills` needs the fills and the fills lived in the process. The
+-- consequence was larger than durability and is the reason these tables exist at all — the runner and
+-- the API were two independent paper machines sharing their archived quotes and nothing else, so a
+-- dashboard reading the API's `/v1/paper` routes could not show what the runner had done. One ledger
+-- behind the `PaperLedger` protocol makes them one machine with two processes.
+--
+-- **Not the `orders` and `fills` tables, and the reason is not tidiness.** Those are the live trading
+-- path's: they carry `venue_order_id`, `venue_trade_id`, `is_maker` and `funding_quote`, and they
+-- reference `trade_intent`, which the paper path never writes. Neither has a `simulated` column, so a
+-- simulated order stored among real ones could not be told from them by any query — and a blotter that
+-- can be misread as live is worse than no blotter. These tables carry `simulated` and `environment` on
+-- every row, so the label survives a raw SELECT by whoever writes the next query.
+--
+-- Every numeric column is TEXT and every timestamp is TEXT, in *both* engines, which departs from the
+-- TIMESTAMPTZ convention the rest of the schema follows. The reason is the contract: `orders()` and
+-- `fills()` must return what `record_order` and `record_fill` were given, because the engine's payload
+-- is already the exact decimal string form (`to_audit_payload` and `SimulatedFill.to_dict`) and
+-- `rebuild_from_fills` parses those strings back into Decimals. A TIMESTAMPTZ column would hand back a
+-- different representation of the time than the one recorded, and a NUMERIC column would drop trailing
+-- zeros — which is F-38, still open, and the reason a paper result recorded as 1.50000000 could come
+-- back as 1.5 and fail a byte-identical comparison against the audit chain that recorded it. Storing
+-- the payload verbatim keeps this table out of F-38's reach entirely.
+--
+-- `reasons` is canonical JSON text via `store.serialise.dumps_canonical`, the same encoding every audit
+-- digest uses, so a stored payload and an audited payload of the same content are byte-identical.
+--
+-- No foreign key from `paper_fill.order_id` to `paper_order`. Declaring one would be enforced by
+-- PostgreSQL and silently ignored by SQLite, where `PRAGMA foreign_keys` is 0 in the live store — that
+-- divergence is F-35, still open, and adding a third instance of it to a log table whose rows are
+-- written by one writer in one call and are never updated or deleted independently buys nothing.
+CREATE TABLE IF NOT EXISTS paper_order (
+    order_id          TEXT PRIMARY KEY,
+    account_id        TEXT NOT NULL,
+    intent_id         TEXT NOT NULL,
+    instrument_id     TEXT NOT NULL,
+    venue             TEXT NOT NULL,
+    side              TEXT NOT NULL,
+    status            TEXT NOT NULL,
+    order_state       TEXT NOT NULL,
+    quantity          TEXT NOT NULL,
+    filled_quantity   TEXT NOT NULL DEFAULT '0',
+    average_price     TEXT,
+    total_commission  TEXT,
+    no_fill_reason    TEXT,
+    reasons           TEXT NOT NULL DEFAULT '[]',
+    mark              TEXT,
+    simulated         INTEGER NOT NULL DEFAULT 1,
+    environment       TEXT NOT NULL DEFAULT 'PAPER',
+    at                TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_paper_order_at      ON paper_order (at DESC);
+CREATE INDEX IF NOT EXISTS ix_paper_order_account ON paper_order (account_id);
+
+CREATE TABLE IF NOT EXISTS paper_fill (
+    fill_id              TEXT PRIMARY KEY,
+    order_id             TEXT NOT NULL,
+    instrument_id        TEXT NOT NULL,
+    venue                TEXT NOT NULL,
+    side                 TEXT NOT NULL,
+    quantity             TEXT NOT NULL,
+    price                TEXT NOT NULL,
+    commission           TEXT NOT NULL,
+    currency             TEXT NOT NULL,
+    reference_price      TEXT NOT NULL,
+    bid_at_fill          TEXT,
+    ask_at_fill          TEXT,
+    quote_source         TEXT NOT NULL,
+    quote_observed_at    TEXT,
+    latency_ms           INTEGER NOT NULL DEFAULT 0,
+    slippage_bps_applied TEXT NOT NULL DEFAULT '0',
+    simulated            INTEGER NOT NULL DEFAULT 1,
+    filled_at            TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_paper_fill_order ON paper_fill (order_id);
+CREATE INDEX IF NOT EXISTS ix_paper_fill_at    ON paper_fill (filled_at DESC);
+"""
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         version="0001_operational",
@@ -576,5 +658,17 @@ MIGRATIONS: tuple[Migration, ...] = (
         # `memory_item` arrives from 0002, so naming it is what makes this migration deferrable and
         # *reported* rather than fatal on a backend where the intelligence tables are absent (F-20).
         requires="memory_item",
+    ),
+    Migration(
+        version="0007_paper_ledger",
+        description="give the paper trading platform a durable blotter — paper_order and paper_fill, "
+        "separate from the live path's orders and fills so a simulated row can never be read as a real "
+        "one, and storing every payload verbatim as TEXT so a recorded decimal or timestamp comes back "
+        "byte-identical (F-44, D-060 ruling Q-7)",
+        sql=_PAPER_LEDGER,
+        # Requires nothing: these two tables stand alone, with no foreign key into the trading path or
+        # the intelligence tables. A migration that names a requirement it does not have is deferred and
+        # *reported* on a backend where that table is absent, which would leave the paper platform
+        # without its ledger for a reason it has nothing to do with.
     ),
 )

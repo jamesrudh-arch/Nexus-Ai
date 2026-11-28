@@ -59,7 +59,6 @@ from nexus.observability.metrics import (
 )
 from nexus.risk.authority import evaluate_authority
 from nexus.secrets.provider import SecretNotFoundError, get_secret_provider
-from nexus.store.operational import SqliteOperationalStore
 from nexus.store.recovery import (
     BootRecoveryReport,
     indeterminate_halt_state,
@@ -201,7 +200,18 @@ def create_app(
 
     # `events=None`: create_app wires no event bus, so the platform publishes to the audit log only.
     # Saying so beats a lookup that guesses at a name.
-    paper_platform = build_paper_platform(cfg, halt=halt_manager, audit=audit_log, events=None)
+    #
+    # The ledger is the store-backed one, so the blotter outlives this process and is the same blotter
+    # the standalone runner writes (F-44). The `hasattr` guard is not decoration: `create_app` accepts
+    # an injected store, and a test double that implements the operational surface without the four
+    # paper methods would otherwise fail at the first simulated trade rather than at construction.
+    # Degrading to the in-process ledger reports `durable: false` truthfully instead of crashing.
+    from nexus.store.paper import SqlPaperLedger
+
+    paper_ledger = SqlPaperLedger(op_store) if hasattr(op_store, "record_paper_order") else None
+    paper_platform = build_paper_platform(
+        cfg, halt=halt_manager, audit=audit_log, events=None, ledger=paper_ledger
+    )
     app.state.paper = paper_platform
     register_paper_routes(app, paper_platform)
 
@@ -714,31 +724,17 @@ def _default_operational_store(cfg: Settings, audit_log: AuditLog) -> Any:
     market time series in the Parquet archive — so by default this is the same file the audit chain
     lives in. When the caller explicitly chose an ephemeral audit log (``NEXUS_AUDIT_BACKEND=memory``
     or an injected in-memory store) the operational store is ephemeral too: a durable operational
-    state next to a volatile record of why it changed would be worse than either choice alone.
+    state next to a volatile record of why it changed would be worse than either choice alone. The
+    ordering of those rules and the reasons for each are in ``nexus.store.factory``, which this
+    delegates to and the paper runner shares.
     """
-    import os
+    from nexus.store.factory import open_operational_store
 
-    from nexus.audit.log import InMemoryAuditStore
-
-    ephemeral = os.environ.get("NEXUS_AUDIT_BACKEND", "sqlite").lower() == "memory" or isinstance(
-        audit_log.store, InMemoryAuditStore
-    )
-    if ephemeral:
-        return SqliteOperationalStore(":memory:", audit=audit_log)
-    url = cfg.database_url
-    if url.startswith("sqlite:///"):
-        return SqliteOperationalStore(url.removeprefix("sqlite:///"), audit=audit_log)
-    dsn = _postgres_dsn(url)
-    if dsn is not None:
-        from nexus.store.postgres import PostgresOperationalStore
-
-        # The audit store opened first, so the schema is already up; bootstrap_schema is idempotent
-        # and finds every version recorded.
-        return PostgresOperationalStore(dsn, audit=audit_log)
-    # _default_store() already refuses a scheme this build does not implement; this branch is only
-    # reachable when an audit store was injected for one. Stay ephemeral rather than invent a file
-    # location for it.
-    return SqliteOperationalStore(":memory:", audit=audit_log)
+    # Delegated rather than restated. `nexus.paper.runner` opens the same store through the same
+    # function, so "both processes write one blotter" cannot go false by one of the two derivations
+    # being edited — which is how a shared-store claim usually dies: both processes keep starting and
+    # keep serving, from different files.
+    return open_operational_store(cfg, audit=audit_log)
 
 
 def _boot_recovery(audit_log: AuditLog, op_store: Any) -> tuple[BootRecoveryReport | None, NexusError | None]:
@@ -808,11 +804,15 @@ def _scheme_of(url: str) -> str:
 
 
 def _postgres_dsn(url: str) -> str | None:
-    """psycopg's connection string for a database URL, or ``None`` if it is not a PostgreSQL one."""
-    for scheme in _POSTGRES_SCHEMES:
-        if url.startswith(scheme):
-            return "postgresql://" + url[len(scheme) :]
-    return None
+    """psycopg's connection string for a database URL, or ``None`` if it is not a PostgreSQL one.
+
+    The name stays because `tests/test_postgres_store.py` reasons about it by name; the rule itself
+    lives in ``nexus.store.factory`` so the paper runner and the API cannot disagree about which
+    schemes point at a server.
+    """
+    from nexus.store.factory import postgres_dsn
+
+    return postgres_dsn(url)
 
 
 def _default_store(cfg: Settings) -> Any:

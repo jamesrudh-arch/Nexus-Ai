@@ -65,6 +65,11 @@ export default function PaperTradingPage() {
   const feedState = data?.feed_state ?? startResult?.feed_state ?? stop.data?.feed_state;
   const unfed = feedState === "NO_FEED_IN_THIS_PROCESS";
   const feedReason = data?.feed_reason ?? startResult?.feed_reason ?? stop.data?.feed_reason ?? null;
+  // The blotter's own report, taken from the process rather than inferred here — the same rule the
+  // feed disclosure follows. `durable` is derived server-side from the store's path, so a SQL ledger
+  // on an ephemeral store still reads false and this page says so instead of implying a database.
+  const ledger = data?.engine.ledger;
+  const blotterDurable = ledger?.durable === true;
 
   return (
     <div className="space-y-4">
@@ -102,8 +107,10 @@ export default function PaperTradingPage() {
             The paper runner is the process that fetches free public quotes and feeds its own loop:{" "}
             <code className="text-data">python -m nexus.paper.runner</code>. It is a separate process
             on purpose — the API is request/response, while a real-time loop must keep polling across
-            an API redeploy, and a crash in either must not take the other down. The two do not share
-            a blotter today (F-44), so this page shows <em>this</em> process, which is unfed.
+            an API redeploy, and a crash in either must not take the other down. The two now share one
+            durable blotter (F-44, closed), so the counters below do include what that process traded
+            — but the <em>loop</em> this page starts is still this process&rsquo;s, and it is still
+            unfed. Sharing a blotter is not sharing a feed.
           </p>
         </Panel>
       ) : null}
@@ -148,9 +155,13 @@ export default function PaperTradingPage() {
             disabled={reset.isPending}
             confirm={
               "Reset the paper account to its starting capital?\n\n" +
-              `This discards ${account?.fills_applied ?? 0} simulated fills and every position built ` +
-              "from them, in this process. The audit log keeps its record; the account does not.\n\n" +
-              "A restarted equity curve is not a recovered one."
+              `This clears the ${account?.fills_applied ?? 0} simulated fills and every position built ` +
+              "from them out of the account, which is a projection. It deletes nothing: the blotter is " +
+              "durable and append-only, so those fills stay in the database, stay served by " +
+              "/v1/paper/fills, and still replay into the pre-reset account. The audit log keeps its " +
+              "record too.\n\n" +
+              "A restarted equity curve is not a recovered one — and after this, rebuilding from the " +
+              "blotter reproduces the curve you are restarting from, not the fresh one (F-47)."
             }
             title="Return simulated capital to its starting balance"
           >
@@ -212,6 +223,19 @@ export default function PaperTradingPage() {
             started:{" "}
             <span className="numeric text-secondary">
               {stats?.started_at ? formatTimestamp(stats.started_at) : "never"}
+            </span>
+          </span>
+          <span title={ledger?.path ?? undefined}>
+            blotter:{" "}
+            <span
+              className={blotterDurable ? "numeric text-positive" : "numeric text-warning"}
+              role={blotterDurable ? undefined : "note"}
+            >
+              {ledger
+                ? blotterDurable
+                  ? `DURABLE · ${ledger.orders ?? 0} orders · ${ledger.fills ?? 0} fills`
+                  : "IN-PROCESS · lost on restart"
+                : "—"}
             </span>
           </span>
         </div>

@@ -34,6 +34,7 @@ from nexus.store.operational import (
     SqliteOperationalStore,
     SqlOperationalStore,
 )
+from nexus.store.paper import SqlPaperLedger
 from nexus.store.postgres import PostgresAuditStore, PostgresOperationalStore
 from nexus.store.recovery import (
     BootRecoveryReport,
@@ -65,6 +66,7 @@ __all__ = [
     "PostgresOperationalStore",
     "SqlOperationalStore",
     "SqliteOperationalStore",
+    "SqlPaperLedger",
     "derive_halt_state",
     "project",
     "recover",

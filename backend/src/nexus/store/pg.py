@@ -2,15 +2,19 @@
 
 Why an adapter and not a second store
 -------------------------------------
-``store/operational.py`` is 1,373 lines carrying 37 protocol methods and 219 ``?`` placeholders.
+``store/operational.py`` is 1,596 lines carrying 42 protocol methods and 257 ``?`` placeholders.
+(All three numbers were stale before Stage 11.1 — the file had already grown to 1,438 lines and 37
+methods had already become 37 protocol methods over a larger class — and are re-measured here
+rather than incremented, because a count corrected by arithmetic on a previous count inherits
+whatever error the previous one had.)
 A parallel ``PostgresOperationalStore`` written by hand would duplicate all of it, and the two
-would drift — which is not a hypothetical: ``tests/test_schema_fidelity.py`` exists, at 856 lines,
+would drift — which is not a hypothetical: ``tests/test_schema_fidelity.py`` exists, at 914 lines,
 precisely because the SQLite schema and ``migrations/*.sql`` drifted in both directions until
 Stage 8.2 made the divergence fail a test. Duplicating the *store* would create a second, larger
 surface with the same failure mode and no equivalent police.
 
 So the seam is the driver, not the store. Everything above ``self._conn`` is unchanged: the same
-SQL text, the same 37 methods, the same ``dict(row)`` deserialisers. This module makes a psycopg
+SQL text, the same 42 methods, the same ``dict(row)`` deserialisers. This module makes a psycopg
 connection answer to the ``sqlite3.Connection`` shape the store already uses.
 
 What that requires, each item measured against a real PostgreSQL 16.2 rather than assumed
@@ -553,7 +557,7 @@ class PostgresConnection:
     def value_from_postgres(self, value: Any, udt: str | None) -> Any:
         """Adapt one result value back to exactly what the SQLite store would have returned.
 
-        This is the half that keeps 1,373 lines of deserialisers working unchanged: they call
+        This is the half that keeps 1,596 lines of deserialisers working unchanged: they call
         ``loads_json`` on a string, build a ``Decimal`` from a string, and compare timestamps to the
         output of ``iso_utc``. Returning PostgreSQL's native types instead would not merely differ,
         it would raise ``TypeError`` deep inside a projection.
@@ -662,7 +666,7 @@ class PostgresConnection:
     def _order_surrogate(self, sql: str, table: str | None) -> str:
         """Rewrite SQLite's ``rowid`` to the surrogate column the portable target declares.
 
-        Five queries in ``store/operational.py`` order by ``rowid``, and PostgreSQL has no such
+        Seven queries in ``store/operational.py`` order by ``rowid``, and PostgreSQL has no such
         column: ``ctid`` is a physical address that moves under ``VACUUM``, and the primary keys
         here embed a random uuid4 (``core.ids.new_id``) so they are not monotonic and cannot stand
         in for insertion order. One of the five orders halt history, which boot recovery derives

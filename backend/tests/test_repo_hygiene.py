@@ -49,7 +49,9 @@ _SECRET_SHAPE_FILES = frozenset(
 #: The same files as plain paths, for the repo-wide sweep that does not use regexes.
 _SECRET_SHAPE_PLAIN = frozenset(p.replace("\\", "") for p in _SECRET_SHAPE_FILES)
 
-#: Exactly one historical revision is excused from secret scanning, by full SHA.
+#: Every historical revision excused from secret scanning, by full SHA. A closed set: adding to
+#: it needs a reason written here *and* in `.gitleaks.toml`, and `test_the_excused_commits_are_a_
+#: closed_documented_set` fails if the two lists disagree.
 #:
 #: `eb5234f` added the first version of `.gitleaks.toml`, which allowlisted the redaction
 #: fixtures *by regex* — so it copied a fabricated JWT and a fabricated PEM block into the
@@ -57,11 +59,22 @@ _SECRET_SHAPE_PLAIN = frozenset(p.replace("\\", "") for p in _SECRET_SHAPE_FILES
 #: Both literals were removed in the very next commit. A `pull_request` run scans the whole
 #: branch history, so without this the scan fails on a revision that no longer exists at HEAD.
 #:
-#: The values were never credentials: the JWT's signature is a run of the alphabet and the PEM
-#: body is four characters. `test_head_carries_secret_shapes_only_in_allowlisted_paths` is what
-#: makes excusing this safe — it fails the moment any current file outside the allowlist holds
-#: a secret-shaped literal, so the excuse cannot quietly become a hiding place.
-_ALLOWLISTED_COMMITS = ("eb5234f25a587da6b442785be8754a6954f0bdd4",)
+#: `5d94fe5` (Stage 11.1) made the same mistake in a test rather than in the config: proving that
+#: `assert_no_secrets` guards the paper blotter, it passed a fabricated twelve-character
+#: alphanumeric value under an `api_key` key. The guard refuses on the key *name*, so the value
+#: never needed a secret shape at all — but gitleaks' generic-api-key rule pairs a credential-ish
+#: key with any value of ten or more characters whose Shannon entropy exceeds 3.5, and that
+#: string's is 3.585. Replaced in the next commit with a value that is not secret-shaped.
+#:
+#: Neither set of values was ever a credential: the JWT's signature is a run of the alphabet, the
+#: PEM body is four characters, and the `api_key` value is a fabricated alphanumeric string in a
+#: test that asserts it is *refused*. `test_head_carries_secret_shapes_only_in_allowlisted_paths`
+#: is what makes excusing these safe — it fails the moment any current file outside the allowlist
+#: holds a secret-shaped literal, so an excuse cannot quietly become a hiding place.
+_ALLOWLISTED_COMMITS = (
+    "eb5234f25a587da6b442785be8754a6954f0bdd4",
+    "5d94fe5b39535ec2e03dadfc7ae967293a99c643",
+)
 
 #: The gitleaks release CI runs, pinned in `.github/workflows/ci.yml` via `GITLEAKS_VERSION`.
 #: gitleaks-action@v2 defaults to this same version (hard-coded in its src/index.js), but the
@@ -1139,8 +1152,15 @@ class TestSecretScanningIsNotWeakened:
             compiled = re.compile(pattern)
             assert compiled.search(plain), f"pattern {pattern!r} does not match {plain!r}"
 
-    def test_exactly_one_commit_is_excused(self) -> None:
+    def test_the_excused_commits_are_a_closed_documented_set(self) -> None:
         """A commit allowlist excuses history forever, so it must stay a closed set.
+
+        Named for the property rather than for the current size of the set: this test was
+        `test_exactly_one_commit_is_excused` until a second revision needed excusing, and a name
+        that states a count goes false the moment the count moves — the same failure mode as a
+        docstring that promises a connection which does not exist. The assertion is unchanged in
+        force: both lists must match exactly, and every SHA must carry a written reason in both
+        places.
 
         The reason lives in the comments above the table rather than a `description` key:
         gitleaks 8.24.3's global allowlist struct has no such field, so writing one there would
@@ -1189,9 +1209,9 @@ class TestSecretScanningIsNotWeakened:
     def test_head_carries_secret_shapes_only_in_allowlisted_paths(self) -> None:
         """The invariant the commit allowlist depends on: HEAD itself is clean elsewhere.
 
-        Excusing one historical revision is only safe while no *current* file outside the
+        Excusing *any* historical revision is only safe while no *current* file outside the
         allowlist contains a secret-shaped literal. This checks the working tree directly, so if
-        a future commit reintroduces one the build fails instead of leaning on the old excuse.
+        a future commit reintroduces one the build fails instead of leaning on an old excuse.
         """
         header = "-----BEGIN PRIVATE KEY" + "-----"
         # Assembled from fragments, exactly like the PEM header above. Written contiguously, this

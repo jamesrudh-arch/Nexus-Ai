@@ -243,7 +243,10 @@ class TestPortableTargetApplies:
                 "WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
             ).fetchall()
         }
-        assert len(tables) == 17, sorted(tables)
+        # 17 before Stage 11.1, 19 after: `0003_paper.sql` adds the paper blotter's two tables.
+        # Asserted as a count so a table that stops being created, or one created by accident, fails
+        # here rather than showing up as a missing column in some later query.
+        assert len(tables) == 19, sorted(tables)
         # 0003_audit_append_only's protection is a trigger here, because a server binds a trigger to
         # its table; the mirror carries it in 0001 for that reason and that is not drift.
         functions = {
@@ -281,7 +284,18 @@ class TestPortableTargetApplies:
         assert ordered <= declared, (
             f"queries order by rowid on tables with no surrogate: {sorted(ordered - declared)}"
         )
-        assert declared == {"decision", "execution_result", "halt_event", "orders"}
+        assert declared == {
+            "decision",
+            "execution_result",
+            "halt_event",
+            "orders",
+            # The paper blotter's two tables, added at Stage 11.1: `paper_orders()` and
+            # `paper_fills()` return "the last N in insertion order", which is the ordering
+            # `rebuild_from_fills` replays an account from, so it has to be faithful on a server
+            # that has no rowid.
+            "paper_fill",
+            "paper_order",
+        }
         for table in sorted(declared):
             identity = conn.execute(
                 "SELECT is_identity FROM information_schema.columns "
@@ -298,7 +312,7 @@ class TestPortableTargetApplies:
         """
         first = PostgresConnection(dsn)
         report = bootstrap_schema(first)
-        assert [row.version for row in report.applied] == ["0001_core", "0002_memory"]
+        assert [row.version for row in report.applied] == ["0001_core", "0002_memory", "0003_paper"]
         assert report.already_applied == ()
         assert all(row.statements > 0 for row in report.applied)
         first.close()
@@ -306,7 +320,7 @@ class TestPortableTargetApplies:
         second = PostgresConnection(dsn)
         again = bootstrap_schema(second)
         assert again.applied == (), "a second boot must not claim to have applied anything"
-        assert again.already_applied == ("0001_core", "0002_memory")
+        assert again.already_applied == ("0001_core", "0002_memory", "0003_paper")
         second.close()
 
     def test_both_open_orders_work(self, pg_uri: str, admin: Any) -> None:
@@ -333,7 +347,7 @@ class TestPortableTargetApplies:
             operational_first = PostgresOperationalStore(other)
             audit_second = PostgresAuditStore(other)
             assert operational_first.migrations is not None
-            assert len(operational_first.migrations.applied) == 2
+            assert len(operational_first.migrations.applied) == 3
             audit_second.close()
             operational_first.close()
         finally:
@@ -354,7 +368,7 @@ class TestStatementTranslation:
     """Every SQLite-ism the store actually uses, translated and then planned by the server."""
 
     def test_every_upsert_in_the_store_plans_on_postgres(self, conn: PostgresConnection) -> None:
-        """All fifteen writer statements, taken from the source rather than retyped here.
+        """All seventeen writer statements, taken from the source rather than retyped here.
 
         ``EXPLAIN`` parses and plans without executing, so a statement that would fail against the
         real schema fails here — and NOT NULL constraints cannot interfere, because planning does
@@ -362,11 +376,15 @@ class TestStatementTranslation:
         """
         statements = _upserts_in(OPERATIONAL) + _upserts_in(STORE_DIR / "migrations.py")
         # A first attempt at this test used a regex for triple-quoted strings, extracted thirteen of
-        # the fifteen and reported success. Two were invisible to it: op_projection's is a
+        # what were then fifteen and reported success. Two were invisible to it: op_projection's is a
         # concatenated literal and schema_migration_skips' lives in migrations.py. Parsing the module
         # instead means the quoting style cannot hide one, and the count is asserted so it cannot
         # silently drop again.
-        assert len(statements) == 15, f"expected 15 upserts across the store, found {len(statements)}"
+        # 15 until Stage 11.1 added the paper blotter's two writers. Each of the seventeen is
+        # EXPLAINed against the real schema below, so raising this number is what proves the two new
+        # `INSERT OR REPLACE`s plan on PostgreSQL as well as on SQLite — a statement that only one
+        # driver accepts is exactly the drift this test exists to refuse.
+        assert len(statements) == 17, f"expected 17 upserts across the store, found {len(statements)}"
         assert any("op_projection" in s for s in statements), "the concatenated literal was missed"
         assert any("schema_migration_skips" in s for s in statements), "migrations.py was missed"
 

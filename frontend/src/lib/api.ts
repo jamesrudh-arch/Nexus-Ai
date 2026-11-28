@@ -3,16 +3,7 @@
  * `next.config.mjs` rewrites `/api/*` to it. See that file for why that matters in a preview.
  */
 
-import type {
-  AnalysisVerdict,
-  FeedDisclosure,
-  LoopStats,
-  PaperAccountResponse,
-  PaperFill,
-  PaperOrder,
-  PaperOverview,
-  SystemStatus,
-} from "./types";
+import type { AnalysisVerdict, BlotterRetained, FeedDisclosure, LoopStats, PaperAccountResponse, PaperFill, PaperOrder, PaperOverview, SystemStatus } from "./types";
 
 const BASE = "/api";
 
@@ -129,9 +120,12 @@ export const api = {
   stop: () =>
     postJson<{ stopped: boolean; stats: LoopStats } & FeedDisclosure>("/v1/paper/stop"),
   reset: () =>
-    postJson<{ reset: boolean; starting_cash: string; account: PaperAccountResponse }>(
-      "/v1/paper/reset",
-    ),
+    postJson<{
+      reset: boolean;
+      starting_cash: string;
+      account: PaperAccountResponse;
+      blotter_retained?: BlotterRetained;
+    }>("/v1/paper/reset"),
 };
 
 async function postJson<T>(path: string): Promise<T> {

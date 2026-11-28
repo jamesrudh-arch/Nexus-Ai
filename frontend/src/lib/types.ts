@@ -187,7 +187,22 @@ export interface PaperEngineDescription {
   account_id: string;
   currency: string;
   fill_model: FillModelDescription;
-  ledger: { backend: string; durable?: boolean; orders?: number; fills?: number };
+  /**
+   * Where the blotter lives. `durable` is derived server-side from the store's own path rather than
+   * asserted by the class, so an ephemeral store (`NEXUS_AUDIT_BACKEND=memory`, which is what CI runs)
+   * still reports `false` — a SQL ledger pointed at `:memory:` is not durable and claiming otherwise
+   * would be the F-45 defect one layer down. `orders`/`fills` are counts of everything retained, not
+   * of a page: the blotter is unbounded, because pruning it would destroy the replay that is the only
+   * thing a rehearsal is for.
+   */
+  ledger: {
+    backend: string;
+    engine?: string;
+    durable?: boolean;
+    path?: string;
+    orders?: number;
+    fills?: number;
+  };
   halt_connected: boolean;
 }
 
@@ -203,6 +218,20 @@ export interface FeedDisclosure {
   feed_state: "FED" | "NO_FEED_IN_THIS_PROCESS" | string;
   configured_feed?: string | null;
   feed_reason?: string | null;
+}
+
+/**
+ * What a reset did *not* touch. A reset replaces the account — a projection — and leaves the blotter
+ * alone, so `deleted` is always 0 and the counts before and after are equal by construction. Published
+ * as numbers because a control whose side effects a reader has to guess gets misused: an operator who
+ * believes a reset discarded the history will quote the rebuilt curve as a fresh one (F-47).
+ */
+export interface BlotterRetained {
+  orders: number;
+  fills: number;
+  orders_before_reset: number;
+  fills_before_reset: number;
+  deleted: number;
 }
 
 export interface PaperOverview extends Simulated, FeedDisclosure {
