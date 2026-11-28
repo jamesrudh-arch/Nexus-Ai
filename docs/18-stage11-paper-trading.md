@@ -173,6 +173,7 @@ leverage, so nothing is missing. The two imply different work and are labelled d
 | API routes | 17, none trading-capable | **27**; the ten under `/v1/paper` proven inert |
 | Frontend `tsc --noEmit` | n/a | clean under `strict` + `noUncheckedIndexedAccess` |
 | Frontend `next build` | n/a | compiles, lints, prerenders all five routes |
+| CI (five jobs) | green on `b6a2ec1` | **green on `8556621`**, run `46172500575` (§5.7) |
 
 The two skips are pre-existing and unchanged (`test_live_endpoints.py` needs egress;
 `test_archive_bars.py` models no 7m interval). No pre-existing test was weakened: `test_api.py` and
@@ -252,6 +253,40 @@ Re-measured after §7.4's fix, through the same proxy: `POST /api/v1/paper/start
 The rewrite is the load-bearing part: the browser requests `/api/v1/paper/account` and never learns
 where the API is. A page that fetched `http://localhost:8000` would fail in exactly the sandboxed
 preview it is meant to be demonstrated in, because there the browser and the API are different hosts.
+
+### 5.6 The smoke checker, executed for the first time
+
+`infra/smoke_check.py` was executed for the first time in this batch, against the live backend on
+8091: **48/48 checks, exit 0**. Run with `NEXUS_SMOKE_RUNTIME_CHECKS=1` forced on *outside* a
+container it reports 52/57, and the five failures are all container invariants — `setuptools` and
+`pip` absent from the runtime image, `/app/data` existing and being writable, the audit database
+having been created — which cannot pass against a dev venv on a dev path. That flag is set by the
+compose run and those checks live in `check_runtime_image()`, so the failures were the invocation's,
+not the product's; §5.7 shows all five passing where they belong.
+
+### 5.7 CI, after two red jobs proved the local gates were not enough
+
+Run `46172500575` on `8556621`: **all five jobs `success`** — Compose config valid, Backend (lint ·
+types · tests), Runtime smoke test, Secret scanning, Container image (amd64 + arm64 build) — with
+`venue-verification` green beside them. Trivy's image scan reports *no HIGH or CRITICAL fixable
+vulnerabilities in `nexus-core`*.
+
+The runtime smoke test is the evidence that matters most here, because it is the only gate that runs
+the real artifact: **73 checks passed, and the stack served requests from a real container.** Among
+them:
+
+| Check | Why it is worth naming |
+|---|---|
+| `docker reports core healthy — the image HEALTHCHECK actually answers` | Proves the corrected `HEALTHCHECK CMD curl … "${PORT:-8000}"` works in a container, which is the one thing §7.5's first defect could not be checked for locally. |
+| `the only mutations are the allowed POST paths: /v1/halt, /v1/halt/release, /v1/paper/reset, /v1/paper/start, /v1/paper/stop` | The check name is derived from the allow-list, so the published report states what was verified instead of a shorter sentence that was false. |
+| All twelve paper-namespace checks | The semantic gate that replaced the lexical route ban, answering from the running process: cannot place live orders, is simulated, is not a venue adapter, holds no adapter, needs no network access, needs no credential, reports `PAPER`, and every body labelled. |
+| `phase_gate.{live_trading, venue_adapters, real_money_orders_possible, order_capability} is false` | The phase gate asserted against a container, not just a test process. |
+| `setuptools`/`pip` absent, IANA tz present, not root, uid 1001, `/app/data` exists and is writable, the audit database was created | The five that **fail when the checker is run outside a container** (§5.6). They pass here, which is what makes the local 48/48 and the container 73/73 the same gate at two scopes rather than a contradiction. |
+
+This batch's CI history is part of its evidence and is recorded rather than summarised away: `f8b75c7`
+failed three jobs (image, smoke, secret scanning) for the two reasons in §7.5, and `8556621` fixed
+both. A batch that reports itself green while its CI is red is worse than one that reports a failure,
+so the red run stays visible in the record with what it caught.
 
 ---
 
