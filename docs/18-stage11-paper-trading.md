@@ -716,7 +716,7 @@ still by design, still disclosed in every response, and the dashboard's unfed pa
 explicitly ("sharing a blotter is not sharing a feed") because its previous text asserted the opposite
 of the new truth. And it does not make the runner an audit-chain writer, which is F-46 below.
 
-### 7.7 F-46 `OPEN` — the audit chain is single-writer by constraint, so a second process cannot join it
+### 7.7 F-46 `CLOSED` (D-061) — the chain is single-writer by constraint; the blotter is the paper record, the chain is for governance
 
 **Found by measuring rather than by reasoning, and the measurement contradicted the first draft of this
 finding.** The reasoning said two processes appending to one hash chain would fork it: `AuditLog` seeds
@@ -736,15 +736,34 @@ form of the guarantee: a second writer cannot corrupt history, it can only fail.
 pins all three lines of that result, because a constraint nobody tests is a constraint nobody notices
 being removed.
 
-**Why it is still open.** The consequence for the paper platform is that the runner writes rows and not
-chain entries, so its simulated trades reach the audit chain only through the blotter rows the API
-serves. That is coherent and it is what ships, but it means **the rehearsal's own trades are not in the
-system's record of decisions** unless the API process happens to have made them — and §9's Q-10 ruling
-(record trades, not verdicts) is not satisfied for the runner by this batch. Closing it needs one of: a
-single-writer discipline across processes (one designated chain writer, others queueing to it), a
-`seq` allocation that survives concurrency, or a ruling that the blotter *is* the record for simulated
-trades and the chain is for governance. That is an owner's choice, not an implementation detail, so it
-is raised rather than decided.
+**Ruled `CLOSED` by D-061, at the third of the three options this finding named.** The consequence for
+the paper platform is that the runner writes blotter rows and not chain entries, so its simulated trades
+reach the audit chain only through the rows the API serves. The finding left three remedies open — a
+single-writer discipline across processes, a `seq` allocation that survives concurrency, or a ruling
+that the blotter *is* the record for simulated trades — and the ruling is the one taken, because the
+other two would add concurrency machinery to defend a property that, for simulated trades, does not need
+defending.
+
+The boundary D-061 draws is explicit rather than incidental: **the blotter (`paper_order`/`paper_fill`)
+is the system of record for paper trades, and the audit hash-chain is the API's tamper-evident log of
+governance decisions** — authority grants, halts, phase-gate state, live-order refusals. A simulated
+fill spends no money, grants no authority and refuses nothing, so requiring it to be hash-chained would
+chain a rehearsal step beside the decisions that gate real spending, and would need exactly the
+cross-process `seq` coordination the single-writer constraint exists to avoid. Q-10's ruling — *record
+trades, not verdicts* — is satisfied for the runner by the durable, replayable blotter, which is what
+"record trades" asked for; the chain was never the trade record, and §7.6 already made the blotter
+durable and shared, so the record exists and survives restart.
+
+**What this ruling deliberately does not claim, and where it stops.** The blotter is durable but **not
+tamper-evident** — a `paper_fill` row can be altered without a hash break, because no chain covers it.
+That is accepted for *paper*, where nothing of value is at stake and the whole point is rehearsal. It is
+**not** accepted for live: when Phase 4 enables real orders, a live fill flows
+`trade_intent → orders → fills` and *is* written through the audit chain by the single API writer, so
+live trades are tamper-evident exactly where it matters. F-46 closes for the paper platform on that
+boundary; the live-trade chain path is Phase 4's, already designed, and is not weakened by this ruling.
+The residue worth carrying forward is therefore narrow and named: *if paper results are ever quoted as
+evidence in a dispute, the blotter's lack of tamper-evidence becomes relevant* — at which point the
+remedy is a chain over the blotter, not a second writer on the governance chain.
 
 ### 7.8 F-47 `OPEN` — across a reset, the projection and the record disagree permanently
 
@@ -807,10 +826,11 @@ recommendation was given so a decision could be made quickly rather than so it c
 its recommendation and the ruling is recorded under the question rather than replacing it — the
 reasoning that led to each recommendation is the part a future reader needs in order to argue with the
 choice. Q-7's ruling is the work of Stage 11.1 and is delivered (§7.6); Q-6 and Q-10 are ratified as
-shipped; Q-8 and Q-9 stand as the shipped defaults. What the rulings do **not** do is close the two
-findings Stage 11.1 raised while delivering Q-7 — F-46 and F-47 are consequences that need their own
-decisions, and Q-10's ruling in particular is only half-satisfied until F-46 is closed, which §7.7
-states rather than glosses.
+shipped; Q-8 and Q-9 stand as the shipped defaults. Stage 11.1 raised two findings while delivering Q-7
+— F-46 and F-47. **F-46 is now `CLOSED` by D-061** (§7.7): the blotter is ruled the system of record for
+simulated trades and the chain the API's governance log, which satisfies Q-10's *record trades* for the
+runner through the durable blotter rather than through the chain. **F-47 stays `OPEN`** — it needs a
+migration to put a reset boundary in the blotter, and that shape is reserved for the owner.
 
 ### Q-6 — CI's "no order endpoint" assertion was relaxed for one namespace
 
@@ -926,6 +946,13 @@ audit chain is not a fill ledger.
 > outright (§7.7, measured). So the runner's trades are durable in the blotter and visible to the API,
 > but they are not in the chain until F-46 is closed by a ruling on who writes it. What the ruling did
 > settle is that verdicts stay out, which needs no further work: nothing writes them.
+>
+> *(Annotated, not rewritten — this is Q-10's ruling as Stage 11 stated it, and "half-satisfied until
+> F-46 is closed" was true when it was written. **F-46 has since been closed by D-061** at §7.7's third
+> option: the blotter is the system of record for simulated trades and the chain is the API's governance
+> log, so the runner's trades are recorded — durably and replayably — without being chained, and Q-10's
+> *record trades, not verdicts* is satisfied for the runner. The blockquote stands because it records the
+> reasoning that made F-46 an owner's choice rather than an implementation detail.)*
 
 ---
 
