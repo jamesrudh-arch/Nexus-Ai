@@ -174,8 +174,15 @@ USER nexus
 
 EXPOSE 8000
 
+# `CMD <shell string>` is the Dockerfile's own shell form — it runs through `/bin/sh -c`, which is
+# what expands `${PORT:-8000}`. `CMD-SHELL` is *compose*'s spelling of the same idea and is not valid
+# here: buildx rejects the file outright ("Unknown type CMD-SHELL in HEALTHCHECK"), so the image never
+# builds and every job downstream of it — the Trivy scan and the runtime smoke test — never runs. That
+# is what CI reported, and it is why this line is worth a comment: the two spellings differ by a hyphen
+# and only one of them is a Dockerfile instruction, and no local check can catch it without a container
+# runtime.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD-SHELL curl -fsS "http://127.0.0.1:${PORT:-8000}/healthz" || exit 1
+    CMD curl -fsS "http://127.0.0.1:${PORT:-8000}/healthz" || exit 1
 
 # Bound to 0.0.0.0 inside the container network only; Caddy is the public entry point and the
 # compose file does not publish this port to the host.

@@ -275,7 +275,13 @@ Five finding ids are spent, **F-41…F-45**, and **the next is F-46**. Four are 
 inside the batch that found them. **F-41**: `backend/Dockerfile` ended with `--port 8000` and nothing in the
 repository read `$PORT`, so on a PaaS that injects the variable and routes to it the container boots, passes
 its own healthcheck, and never receives a request — presenting as a healthy service that returns nothing, and
-the healthcheck was wrong in the same direction so it could not catch it. **F-42**: `store/pg.py` held one
+the healthcheck was wrong in the same direction so it could not catch it. **The first version of this fix did
+not build**: it wrote the healthcheck as `CMD-SHELL`, which is *compose*'s spelling, where a Dockerfile
+`HEALTHCHECK` takes `CMD <shell string>` — the two differ by a hyphen and only one is a Dockerfile instruction,
+so buildx rejected the file at line 177 and the image job, the Trivy image scan and the runtime smoke test all
+failed or never ran. No local gate could see it, because this sandbox has no container runtime and the error is
+not Python, TypeScript or shell. F-41 was therefore recorded `CLOSED` on the strength of a line that had never
+been built, and is closed properly only with the corrected instruction and a green image job behind it. **F-42**: `store/pg.py` held one
 connection for the life of the process with no re-open path, and managed PostgreSQL fails over while a
 serverless plan suspends an idle database, so the failure **outlived its cause** — the next statement fails
 and every statement after it fails until an operator restarts the process, while `grep` over `store/*.py`
@@ -317,9 +323,21 @@ disabled, and two facts sharing one key is how a UI shows the wrong one; and the
 configuration or imply a poller that is not there. A test builds a platform both ways, so `feed_state` is a
 fact about the process and not a constant wearing a fact's shape.
 
-Three defects this batch made in its own work are recorded at `docs/18` §7.2 rather than smoothed over — and
-F-45 above is a fourth, recorded separately because it is a shipped behaviour rather than a mistake in this
-batch's own new code. Each was caught by measuring rather than by reading: the runner passed a **source** label (`okx-public`)
+Three defects this batch made in its own work are recorded at `docs/18` §7.2 rather than smoothed over; F-45
+above is a fourth, recorded separately because it is a shipped behaviour rather than a mistake in this batch's
+own new code; and **two more were visible only to CI** (`docs/18` §7.5) — the unbuildable `HEALTHCHECK` just
+described, and a vulnerable transitive dependency the new frontend lockfile carried in: `next@15.5.29` pins
+`postcss@8.4.31` exactly, so npm installed a second nested copy at that version while the root resolved to
+8.5.34, and four advisories cover 8.4.31 including two **high** (arbitrary file read via an attacker-controlled
+`sourceMappingURL`, and path traversal in source-map auto-loading). Trivy's filesystem scan runs `vuln` at
+`severity: HIGH,CRITICAL` with `exit-code: 1`, so the Secret scanning job failed. Fixed with a targeted
+`overrides: { "postcss": "^8.5.34" }` rather than the `next@16.4.6` major bump `npm audit fix` offers, because a
+major framework upgrade is a far larger change than a transitive pin warrants; verified rather than assumed —
+the lockfile now holds **one** postcss copy at 8.5.34, `npm audit` reports **0 vulnerabilities**, and
+`next build` produces the same six routes at the same sizes. The general point outlives the instance: the $0
+constraint does not remove the dependency-advisory gate, it makes it the only one, because every layer of this
+stack is free and unvetted by a vendor, so a lockfile is where third-party risk actually enters the product.
+Each of the earlier defects was caught by measuring rather than by reading: the runner passed a **source** label (`okx-public`)
 where the instrument registry resolves against a **venue** name, so it would poll a live feed, receive real
 quotes, accept none, and report a healthy flat curve indistinguishable from a strategy that made no mistakes;
 the seeded Bybit `BTCUSDT` mapping sits at `SUPPORTED`, below `MINIMUM_STATUS_FOR_ARCHIVE`, and F-2 records

@@ -272,9 +272,18 @@ as a healthy service that returns nothing. The healthcheck was wrong in the same
 could not catch it: probing the wrong port reports an unhealthy service that is serving, or a
 healthy one that is not.
 
-Fixed to shell form with `--port "${PORT:-8000}"` and `CMD-SHELL` expanding the same variable in the
-healthcheck. 8000 remains the documented default for compose and local runs, where nothing injects a
-port.
+Fixed to shell form with `--port "${PORT:-8000}"` and the healthcheck expanding the same variable.
+8000 remains the documented default for compose and local runs, where nothing injects a port.
+
+**The first version of this fix did not build, and CI is what said so.** It wrote the healthcheck as
+`CMD-SHELL`, which is *compose*'s spelling; a Dockerfile `HEALTHCHECK` takes `CMD <shell string>`. The
+two differ by a hyphen and only one is a Dockerfile instruction, so buildx rejected the file outright
+(`dockerfile parse error on line 177: Unknown type "CMD-SHELL" in HEALTHCHECK`), the image never
+built, and the Trivy image scan and the runtime smoke test never ran at all. Nothing local could have
+caught it: this sandbox has no container runtime, and the failure is not a Python, TypeScript or shell
+error that any installed checker would see. That is the honest status of this finding — it was recorded
+`CLOSED` on the strength of a line that had never been built, and it is closed properly only now, with
+the corrected instruction and a green image job behind it. §10 lists what remains unverified even so.
 
 ### 6.2 F-42 `CLOSED` — a dropped PostgreSQL connection was permanent
 
@@ -452,6 +461,38 @@ alone would hide the configuration or imply a poller that is not there.
 without the disclosure in the same response, and that the disabled branch still answers with its own
 `reason` and no `feed_state`.
 
+### 7.5 Two defects only CI could see
+
+Both were introduced by this batch, both were invisible to every local gate, and both are recorded
+because a batch that reports itself green while its CI is red is worse than one that reports a failure.
+
+**1. The `HEALTHCHECK` instruction did not parse** (§6.1). `CMD-SHELL` is compose's spelling; the
+Dockerfile form is `CMD <shell string>`. Buildx rejected the file at line 177, so the image job, the
+Trivy image scan and the runtime smoke test all failed or never ran. No local check can see it: there
+is no container runtime here, and the error is not Python, TypeScript or shell.
+
+**2. The frontend lockfile carried a vulnerable transitive dependency.** `next@15.5.29` pins
+`postcss@8.4.31` exactly, so npm installed a *second, nested* copy at that version under
+`node_modules/next/node_modules/`, while the root devDependency resolved to 8.5.34. Four advisories
+cover 8.4.31 — GHSA-qx2v-qp2m-jg93 (XSS, `<8.5.10`), GHSA-6g55-p6wh-862q (**high**, arbitrary file
+read via attacker-controlled `sourceMappingURL`, `<=8.5.11`), GHSA-r28c-9q8g-f849 (**high**, path
+traversal in source-map auto-loading, `<=8.5.17`) and GHSA-fxqj-rqcc-2cmp (incomplete fix of the
+second, `<=8.5.22`). Trivy's filesystem scan runs `scanners: secret,config,vuln` at
+`severity: HIGH,CRITICAL` with `exit-code: 1`, so the Secret scanning job failed on it.
+
+Fixed with a targeted `overrides: { "postcss": "^8.5.34" }` in `package.json` rather than the
+`next@16.4.6` major bump `npm audit fix` offers, because a major framework upgrade is a far larger
+change than the advisory warrants and would put a working, measured dashboard at risk for a
+transitive pin. Verified rather than assumed: the lockfile now holds **one** postcss copy at 8.5.34,
+`npm audit` reports **0 vulnerabilities**, `tsc --noEmit` is clean, and `next build` produces the same
+six routes at the same sizes — so Next 15 works against 8.5.34 in place of its pinned 8.4.31.
+
+The general lesson is worth more than the instance: **the $0 constraint does not remove the
+dependency-advisory gate, it makes it the only one.** Every layer of this stack is free and
+unvetted-by-vendor, so a lockfile is where third-party risk actually enters the product, and the
+frontend had no lockfile at all until this batch. That is now changed, and the scan that caught it is
+the reason it is committed rather than ignored.
+
 ---
 
 ## 8. D-059 — what the paper platform is, and what it is forbidden from being
@@ -593,9 +634,11 @@ audit chain is not a fill ledger.
    are implemented and typed, and the stream endpoint returns the right media type and headers, but a
    test client cannot consume a never-ending response without hanging. The builder is asserted; the
    stream is not.
-8. **`$PORT` has not been verified on a real PaaS.** The expansion is standard shell parameter
-   expansion in a `CMD` and a `CMD-SHELL` healthcheck, and no container runtime exists in this
-   sandbox to run it in.
+8. **`$PORT` has not been verified on a real PaaS, and the image had never been built until CI built
+   it.** The expansion is standard shell parameter expansion in a `CMD` and a `HEALTHCHECK`, and no
+   container runtime exists in this sandbox. The first attempt was rejected by buildx (§7.5), so the
+   corrected line is now known to *parse and build*; what is still unproven is that a PaaS injecting
+   `$PORT` reaches the process, which needs a deployment rather than a build.
 
 ---
 

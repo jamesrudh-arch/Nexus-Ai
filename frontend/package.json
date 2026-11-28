@@ -2,7 +2,7 @@
   "name": "nexus-dashboard",
   "version": "0.11.0",
   "private": true,
-  "description": "NEXUS command centre and paper trading dashboard. Every dependency is OSS and $0 (D-019); the stack is the one ruled in docs/03 §3.5.",
+  "description": "NEXUS command centre and paper trading dashboard. Every dependency is OSS and $0 (D-019); the stack is the one ruled in docs/03 \u00a73.5.",
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p ${PORT:-3000}",
     "build": "next build",
@@ -25,11 +25,14 @@
     "autoprefixer": "^10.4.20",
     "eslint": "^9.14.0",
     "eslint-config-next": "^15.0.3",
-    "postcss": "^8.4.49",
+    "postcss": "^8.5.34",
     "tailwindcss": "^3.4.14",
     "typescript": "^5.6.3"
   },
   "engines": {
     "node": ">=20"
+  },
+  "overrides": {
+    "postcss": "^8.5.34"
   }
 }
