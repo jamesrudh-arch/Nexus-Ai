@@ -1,4 +1,4 @@
-# Gitleaks configuration — extends the default ruleset and allowlists three paths and one commit.
+# Gitleaks configuration — extends the default ruleset and allowlists three paths and two commits.
 #
 # READ THIS FIRST: the schema is version-specific
 # -----------------------------------------------
@@ -40,8 +40,8 @@
 # its PEM body is four characters. Nothing here unlocks anything, and gitleaks flags all of it
 # correctly — a scanner cannot know that a fixture is a fixture.
 #
-# Why one commit
-# --------------
+# Why two commits
+# ---------------
 # A `pull_request` run scans the whole branch history (`--log-opts=--no-merges --first-parent
 # base^..head`, where base is the PR's first commit); a `push` run scans only the new commits.
 # That asymmetry is why this entry exists: commit eb5234f added the first version of this file,
@@ -50,10 +50,22 @@
 # there is a genuine `private-key` finding against that commit.
 #
 # The literals were removed one commit later, in 1f7d17b, and HEAD carries secret-shaped strings
-# only inside the three paths above. Excusing one revision by full SHA is the narrowest available
-# fix: it does not reduce coverage of any current file, and it does not rewrite published history
-# that the documentation cites. Note that `.gitleaks.toml` itself never needed excusing — the
-# default ruleset already exempts paths matching `gitleaks\.toml`.
+# only inside the three paths above.
+#
+# The second entry, 5d94fe5, is the same shape and the same mistake made in a different file: a test
+# proving that `assert_no_secrets` guards the paper blotter passed a fabricated twelve-character
+# alphanumeric value under an `api_key` key. The value was never a credential and never needed to be
+# one — `assert_no_secrets` refuses on the *key name* (`audit/log.py`'s `_FORBIDDEN_KEY` matches
+# `api[_-]?key` before it looks at any value) — but gitleaks' generic-api-key rule fires on a
+# credential-ish key paired with a value of ten or more characters whose Shannon entropy exceeds 3.5,
+# and that string's entropy is 3.585. A scanner cannot know a fixture is a fixture. The value was
+# replaced in the next commit with one that is not secret-shaped, so HEAD is clean and the excuse
+# covers a revision that no longer exists at HEAD, exactly as eb5234f's does.
+#
+# Excusing a revision by full SHA is the narrowest available fix: it does not reduce coverage of any
+# current file, and it does not rewrite published history that the documentation cites. Note that
+# `.gitleaks.toml` itself never needed excusing — the default ruleset already exempts paths matching
+# `gitleaks\.toml`.
 #
 # What this deliberately does not do
 # ----------------------------------
@@ -80,4 +92,7 @@ paths = [
   '''backend/src/nexus/audit/log\.py''',
   '''backend/tests/test_secrets_and_redaction\.py''',
 ]
-commits = ['eb5234f25a587da6b442785be8754a6954f0bdd4']
+commits = [
+  'eb5234f25a587da6b442785be8754a6954f0bdd4',
+  '5d94fe5b39535ec2e03dadfc7ae967293a99c643',
+]

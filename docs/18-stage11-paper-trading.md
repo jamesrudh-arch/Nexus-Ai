@@ -354,6 +354,48 @@ path is proven by the tests that remove that variable and by the demonstration a
 run. `durable` is derived from the store's path rather than asserted by the class precisely so that
 this is a true statement in both configurations (§7.6).
 
+### 5.9 The one job CI caught that every local gate missed
+
+Push `5d94fe5` came back with four jobs green — backend, compose, runtime smoke, and the container
+image — and **Secret scanning red**. The gitleaks step (full history, pinned 8.24.3) reported a leak in
+`tests/test_paper_ledger.py`. The local suite had just passed 1,697, so this is the third finding in two
+stages that only CI could see, after the unbuildable `HEALTHCHECK` and the vulnerable transitive pin in
+§5.7: a scanner is the one gate that reads the *shape* of a string rather than whether a test passes.
+
+**What fired.** The test that proves `assert_no_secrets` guards the blotter passed a fabricated
+twelve-character alphanumeric value under an `api_key` key. gitleaks' generic-api-key rule pairs a
+credential-ish key with any value of ten or more characters whose Shannon entropy exceeds 3.5, and that
+string's entropy is **3.585**, measured not guessed. It is not a credential and never was. The value is
+*described* here rather than reproduced, and that is deliberate: writing the literal into a document is
+the same self-defeating move that created the `eb5234f` excuse this file's `.gitleaks.toml` records — a
+secret-shaped string in a file that is not detection code, which the scanner flags correctly because it
+cannot know a fixture is a fixture. Documenting a leak by pasting it just moves the leak.
+
+**The fix removes the reason to excuse anything at HEAD.** `assert_no_secrets` refuses on the *key name*
+— `audit/log.py`'s `_FORBIDDEN_KEY` matches `api[_-]?key` before it looks at any value — so a
+secret-shaped literal proved nothing the test could not prove without one. The value became `"nope"`,
+the assertion narrowed to `SecretMaterialDetected` and `match="forbidden key"`, and a second assertion
+confirms the refused write left no row. HEAD is now clean, and the test is stronger for asserting the
+exact exception and the empty blotter rather than any error mentioning a secret.
+
+**Why the historical commit is still excused.** A `push` run scans only new commits, but a
+`pull_request` run scans the whole branch history, so `5d94fe5` would keep failing every future PR
+against this branch even with HEAD clean. `.gitleaks.toml` gained a second commit-SHA entry beside
+`eb5234f`, which is the same remedy for the same shape of mistake: a fabricated fixture in a file that
+is not detection code, removed in the next commit. This is the narrowest available fix — it excuses one
+named revision and reduces coverage of no current file, and it does not rewrite published history that
+§5.8 and the commit messages cite. The pinned set in `test_repo_hygiene.py`'s `_ALLOWLISTED_COMMITS`
+moved with it, the guard test was renamed off its count
+(`test_exactly_one_commit_is_excused` → `test_the_excused_commits_are_a_closed_documented_set`, because
+a name that states a number goes false the moment the number moves), and both SHAs carry a written
+reason in both places. `test_head_carries_secret_shapes_only_in_allowlisted_paths` is what keeps the
+excuse from becoming a hiding place: it fails the moment any current file outside the allowlist holds a
+secret-shaped literal.
+
+**Gates after the fix:** backend **1,697 passed / 2 skipped** (unchanged — the secret test still runs,
+now asserting more), `test_repo_hygiene.py` **88 passed**, ruff and format clean, mypy `--strict` clean
+over 75 files.
+
 ---
 
 ## 6. Deployment readiness — three blockers, measured then fixed

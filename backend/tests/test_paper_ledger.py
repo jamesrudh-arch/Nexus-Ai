@@ -35,7 +35,7 @@ from fastapi.testclient import TestClient
 
 from nexus.api.app import create_app
 from nexus.audit.chain import verify_chain
-from nexus.audit.log import AuditLog, SqliteAuditStore
+from nexus.audit.log import AuditLog, SecretMaterialDetected, SqliteAuditStore
 from nexus.core.config import Settings
 from nexus.paper.account import PaperAccount, rebuild_from_fills
 from nexus.paper.engine import PaperTradingEngine
@@ -489,10 +489,25 @@ class TestTheLedgerSatisfiesTheProtocol:
         assert store.paper_counts() == (0, 0), "a refused write left nothing behind"
         store.close()
 
-    def test_a_payload_carrying_a_secret_is_refused(self, tmp_path: Path) -> None:
-        """``assert_no_secrets`` guards every other writer in the store; the blotter is not exempt."""
+    def test_a_payload_carrying_a_credential_key_is_refused(self, tmp_path: Path) -> None:
+        """``assert_no_secrets`` guards every other writer in the store; the blotter is not exempt.
+
+        The value is deliberately **not** secret-shaped, and that is the point rather than a shortcut.
+        `assert_no_secrets` refuses on the *key name* — `audit/log.py`'s `_FORBIDDEN_KEY` matches
+        `api[_-]?key`, `token`, `password` and the rest before it ever looks at a value — so a
+        credential-shaped literal would prove nothing this does not. It would also fail the build:
+        gitleaks' generic-api-key rule fires on a credential-ish key paired with a value of ten or more
+        characters and Shannon entropy above 3.5, and the first version of this test used a twelve
+        character alphanumeric string whose entropy is 3.585, which is exactly the kind of fabricated
+        fixture a scanner cannot distinguish from a real leak. `.gitleaks.toml` allowlists three paths
+        and `test_repo_hygiene.py::TestSecretScanningIsNotWeakened` pins that set, so widening it for a
+        test that does not need the shape would have reduced coverage to buy nothing. The house pattern
+        for the cases that *do* need the shape is to assemble it from fragments — see
+        `test_evidence_writer.py`'s `"AKIA" + "A" * 16`.
+        """
         store = SqliteOperationalStore(tmp_path / "nexus.db")
         ledger = SqlPaperLedger(store)
-        with pytest.raises(Exception, match="(?i)secret|api_key"):
-            ledger.record_order({"order_id": "PO-1", "api_key": "abc123def456"})
+        with pytest.raises(SecretMaterialDetected, match="forbidden key"):
+            ledger.record_order({"order_id": "PO-1", "api_key": "nope"})
+        assert store.paper_counts() == (0, 0), "the refused write left nothing behind"
         store.close()
