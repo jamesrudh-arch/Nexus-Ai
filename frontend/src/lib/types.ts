@@ -191,7 +191,21 @@ export interface PaperEngineDescription {
   halt_connected: boolean;
 }
 
-export interface PaperOverview extends Simulated {
+/**
+ * Where a loop's quotes come from. The API's own platform is unfed *by design* — `python -m
+ * nexus.paper.runner` is the process that polls a venue and feeds its own loop — so `feed_state`
+ * is `NO_FEED_IN_THIS_PROCESS` and `stats.running` can be true for a loop that will never observe
+ * a quote. Without these fields the page shows a green "LOOP RUNNING" beside a counter stuck at
+ * zero, and the only honest reading of that combination is invisible.
+ */
+export interface FeedDisclosure {
+  feed: string | null;
+  feed_state: "FED" | "NO_FEED_IN_THIS_PROCESS" | string;
+  configured_feed?: string | null;
+  feed_reason?: string | null;
+}
+
+export interface PaperOverview extends Simulated, FeedDisclosure {
   platform: "paper";
   enabled: boolean;
   can_place_live_orders: false;

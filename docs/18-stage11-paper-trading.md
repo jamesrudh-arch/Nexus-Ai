@@ -1,8 +1,8 @@
 # Stage 11 — The paper trading platform, and deployment readiness
 
 **Status: AWAITING REVIEW** · Branch `arena/06913352-nexus-ai` · Commit `0994b29`
-**Decision recorded: D-059** · **Findings raised: F-41 … F-44** · **Questions for the owner: Q-6 … Q-10**
-**Next finding id after this document: F-45**
+**Decision recorded: D-059** · **Findings raised: F-41 … F-45** · **Questions for the owner: Q-6 … Q-10**
+**Next finding id after this document: F-46**
 
 ---
 
@@ -111,7 +111,8 @@ files mentioned paper or simulation; none implemented either.
 | `__init__.py` | 68 | Exports plus `CAPABILITY`, the claim the package makes about itself |
 | **total** | **2,789** | measured with `wc -l` |
 
-`api/paper.py` adds ten routes. `IngestionPipeline` grew a `RecordObserver` hook.
+`api/paper.py` (**365** lines) adds ten routes and the feed disclosure of §7.4. `IngestionPipeline`
+grew a `RecordObserver` hook.
 
 ### 4.2 The three things that are deliberately *not* there
 
@@ -163,8 +164,8 @@ leverage, so nothing is missing. The two imply different work and are labelled d
 
 | Gate | Before this batch | After |
 |---|---|---|
-| `pytest` | 1,587 passed / 2 skipped | **1,668 passed / 2 skipped** (+81) |
-| `tests/test_paper_trading.py` | did not exist | **81 passed** |
+| `pytest` | 1,587 passed / 2 skipped | **1,674 passed / 2 skipped** (+87) |
+| `tests/test_paper_trading.py` | did not exist | **87 passed** |
 | `ruff check src tests` | clean | clean |
 | `ruff format --check` | clean | clean (107 files) |
 | `mypy --strict src/nexus` | Success, 65 files | **Success, 73 files** |
@@ -175,7 +176,8 @@ leverage, so nothing is missing. The two imply different work and are labelled d
 
 The two skips are pre-existing and unchanged (`test_live_endpoints.py` needs egress;
 `test_archive_bars.py` models no 7m interval). No pre-existing test was weakened: `test_api.py` and
-`test_api_phase3.py` each gained assertions rather than losing them (§9).
+`test_api_phase3.py` each gained assertions rather than losing them (§9). `src` is **73** files
+(**21,459** lines) and `tests` **34** (**23,468**).
 
 ### 5.2 The machine, end to end
 
@@ -241,6 +243,11 @@ Backend on 8091, `next dev` on 3000, browser-facing requests relative:
 | `GET /paper`, `/execution`, `/portfolio`, `/governance` | 200 each |
 | `GET /api/v1/paper/account` | 200 — `simulated: true`, `environment: "PAPER"`, `simulated_cash: "100000"` |
 | `GET /api/v1/status` | 200 — `paper.can_place_live_orders: false`, `live_authority: DENIED`, `persistence: sqlite` |
+
+Re-measured after §7.4's fix, through the same proxy: `POST /api/v1/paper/start` answers
+`started: true`, `stats.running: true`, **`feed_state: "NO_FEED_IN_THIS_PROCESS"`**, `feed: null`,
+`configured_feed: "okx-public:BTC-USDT-SWAP"` and a `feed_reason` naming the runner — and
+`quotes_observed: 0`. Before the fix that response said only that the loop had started.
 
 The rewrite is the load-bearing part: the browser requests `/api/v1/paper/account` and never learns
 where the API is. A page that fetched `http://localhost:8000` would fail in exactly the sandboxed
@@ -403,6 +410,48 @@ warning, and the pipeline reports `accepted 1` while the consumer receives nothi
 therefore configures a `ParquetArchive`, and the reason is written at the construction site. This cost
 two diagnostic rounds to find and will cost the next person the same unless it stays written down.
 
+### 7.4 F-45 `CLOSED` — the API's loop had no feeder and nothing in its responses said so
+
+Found by asking what `POST /v1/paper/start` actually starts, then measuring it on a live process:
+
+```
+POST /v1/paper/start  →  {"started": true, "stats": {"running": true, "quotes_observed": 0, ...}}
+   …eight seconds later…
+GET  /v1/paper        →  {"stats": {"running": true, "quotes_observed": 0,
+                                    "instruments_tracked": 0, "analyses_run": 0}}
+```
+
+`build_paper_platform` constructs the loop with no quote source, and nothing in the API process ever
+calls `loop.on_quote`. That is correct — the runner is the process that polls, and putting a poller
+inside a request/response service is what the two-process split exists to avoid — but the response
+did not say so. It said `started: true` and `running: true`, both of which are facts, and the third
+fact (that the loop is starving and always will be in this process) was absent. A dashboard rendering
+that shows a green **LOOP RUNNING** beside a counter stuck at zero.
+
+This is the dead-scaffolding failure mode the standing requirement forbids, in a quieter form than
+usual: not a component nothing calls, but a control that appears to work and starts a machine that
+cannot. It is the same class of defect as a dashboard inventing a plausible value, and it was caught
+the same way — by executing the thing rather than reading it.
+
+**Fixed**, in the smallest honest way: `PaperPlatform` now carries `configured_feed` and `has_feed`,
+and `feed_disclosure()` publishes `feed`, `feed_state`, `configured_feed` and `feed_reason`. The API's
+platform answers `NO_FEED_IN_THIS_PROCESS`; a platform that *is* fed answers `FED` with its spec, so
+the field is a fact about the process rather than a constant wearing a fact's shape (asserted by a
+test that builds both). `describe()` carries it, so the overview, the start response and the stop
+response all state it — start and stop being the two moments a person is watching. The dashboard
+renders a `role="alert"` panel with the reason, names the runner command, and shows the status dot as
+**LOOP RUNNING · UNFED** in the warning tone instead of green.
+
+Two details in it are deliberate. The key is `feed_reason`, not `reason`: the start route already
+answers with a `reason` when the platform is disabled, and two different facts sharing one key is how
+a UI shows the wrong one. And the configured feed spec is published *beside* the disclosure rather
+than instead of it — the setting exists and this process does not act on it, and publishing either
+alone would hide the configuration or imply a poller that is not there.
+
+**Six tests** assert it (`TestAnUnfedLoopSaysItIsUnfed`), including that `started: true` never appears
+without the disclosure in the same response, and that the disabled branch still answers with its own
+`reason` and no `feed_state`.
+
 ---
 
 ## 8. D-059 — what the paper platform is, and what it is forbidden from being
@@ -527,10 +576,11 @@ audit chain is not a fill ledger.
    are plausible defaults chosen to be adverse. Calibrating them needs real fill data from a venue,
    which needs the live phase this build cannot enter. Every P&L it produces is therefore a lower
    bound in intent and an estimate in fact.
-4. **The dashboard does not display the standalone runner's activity.** §7.1 states why: two
-   in-process ledgers, no shared store. The five pages read the API's own platform, which trades when
-   `POST /v1/paper/start` is called against it. Demonstrating the runner and the dashboard together
-   shows two machines, not one pipeline, and any claim otherwise would be false.
+4. **The dashboard does not display the standalone runner's activity, and its own loop is unfed.**
+   §7.1 states the first half (two in-process ledgers, no shared store) and §7.4 the second (nothing
+   in the API process produces quotes, which is by design and now disclosed in every response). The
+   five pages read the API's own platform. Demonstrating the runner and the dashboard together shows
+   two machines, not one pipeline, and any claim otherwise would be false.
 5. **No concurrency measurement.** The account is replaced under a lock and never mutated, and the
    tests exercise one thread. Two runners writing one account is untested, and unsupported by design
    until F-44 gives them a shared ledger.
@@ -558,7 +608,7 @@ audit chain is not a fill ledger.
 | `docker-compose.yml` | 10 services → **11**: `paper-runner`, opt-in under `profiles: [paper, full]` (§6.4). |
 | `docs/07` | D-059 added; register row added; next finding id moves **F-41 → F-45**. |
 | `docs/00` | Change-log row added for this batch. |
-| `docs/17` drift tail | Its *"the next finding id is F-41"* is now spent: F-41…F-44 are used by this batch and **the next finding id is F-45**. That row is a historical statement of what was true when `docs/17` shipped and is not edited, for the same reason a stage document is never rewritten. |
+| `docs/17` drift tail | Its *"the next finding id is F-41"* is now spent: F-41…F-45 are used by this batch and **the next finding id is F-46**. That row is a historical statement of what was true when `docs/17` shipped and is not edited, for the same reason a stage document is never rewritten. |
 | `docs/17` §13 | Still accurate. Its "no reconnect" line is now **false** — F-42 closed it — and its "no TLS" line remains true. §13 of that document is not edited here; the correction is recorded in §6.2 above and belongs in the next amendment to `docs/17`. |
 | `.env.example` | Updated in this batch: all **25** `NEXUS_PAPER_*` variables with their real defaults, generated from `Settings.model_fields` rather than transcribed, and verified 1:1 — no documented variable that is not a setting and no setting left undocumented. The three comments that carry a ruling say why: the cost model is adverse by construction, `refuse_delayed_data` stays true, and the default feed is the one free source whose seeded mapping clears the archive floor. |
 | `README.md` | Updated in this batch. Its `## Docs` index stopped at `docs/06` and did not mention the frontend at all; its status line read *868 tests* and *mypy strict clean (49 files)*. It now carries `docs/07`…`docs/18`, a `frontend/` row, a **Running it** section documenting the two-process shape and the `archive` extra, and gate rows through Stage 11. One claim was corrected rather than merely refreshed: *"No order endpoint"* is now stated precisely — no endpoint can place a **real** order, and the ten under `/v1/paper` are proven inert by the same CI job — because written flatly it would be a falsehood the moment a reader curls `/v1/paper/orders`. Phase 3's marker stays 🔶 rather than being promoted to ✅: its two egress-dependent items (P3-A, P3-B) are still open and listed directly beneath it, and a green tick would contradict the bullets under it. |

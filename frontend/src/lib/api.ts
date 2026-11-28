@@ -5,6 +5,7 @@
 
 import type {
   AnalysisVerdict,
+  FeedDisclosure,
   LoopStats,
   PaperAccountResponse,
   PaperFill,
@@ -121,8 +122,12 @@ export const api = {
     (await getJson<PaperOverview>("/v1/paper", signal)).stats,
 
   /** POST control. These start, stop and reset a simulation; none can transmit an order. */
-  start: () => postJson<{ started: boolean; reason?: string; stats: LoopStats }>("/v1/paper/start"),
-  stop: () => postJson<{ stopped: boolean; stats: LoopStats }>("/v1/paper/stop"),
+  start: () =>
+    postJson<{ started: boolean; reason?: string; stats: LoopStats } & FeedDisclosure>(
+      "/v1/paper/start",
+    ),
+  stop: () =>
+    postJson<{ stopped: boolean; stats: LoopStats } & FeedDisclosure>("/v1/paper/stop"),
   reset: () =>
     postJson<{ reset: boolean; starting_cash: string; account: PaperAccountResponse }>(
       "/v1/paper/reset",

@@ -58,6 +58,13 @@ export default function PaperTradingPage() {
   const model = data?.engine.fill_model;
   const running = stats?.running ?? false;
   const startResult = start.data;
+  // `running` alone cannot distinguish a loop that is trading from one that is starving: both are
+  // running. The feed disclosure is what separates them, and it comes from the process rather than
+  // being inferred here — a dashboard that guesses why a counter is stuck at zero is worse than one
+  // that says it does not know.
+  const feedState = data?.feed_state ?? startResult?.feed_state ?? stop.data?.feed_state;
+  const unfed = feedState === "NO_FEED_IN_THIS_PROCESS";
+  const feedReason = data?.feed_reason ?? startResult?.feed_reason ?? stop.data?.feed_reason ?? null;
 
   return (
     <div className="space-y-4">
@@ -81,6 +88,26 @@ export default function PaperTradingPage() {
         />
       </div>
 
+      {unfed ? (
+        <Panel
+          title="⚠ Nothing in this process feeds the loop"
+          subtitle="The Start button runs the machine, but the machine has no quotes to run on."
+        >
+          <p className="text-data text-warning" role="alert">
+            {feedReason ??
+              "NO_FEED_IN_THIS_PROCESS: this loop consumes quotes, but nothing in this process " +
+                "produces them, so quotes_observed stays 0 and no analysis ever runs."}
+          </p>
+          <p className="mt-2 text-body text-muted">
+            The paper runner is the process that fetches free public quotes and feeds its own loop:{" "}
+            <code className="text-data">python -m nexus.paper.runner</code>. It is a separate process
+            on purpose — the API is request/response, while a real-time loop must keep polling across
+            an API redeploy, and a crash in either must not take the other down. The two do not share
+            a blotter today (F-44), so this page shows <em>this</em> process, which is unfed.
+          </p>
+        </Panel>
+      ) : null}
+
       {/* ---- controls ---------------------------------------------------- */}
       <Panel
         title="The machine"
@@ -88,8 +115,14 @@ export default function PaperTradingPage() {
         aside={
           <StatusDot
             active={running}
-            label={running ? "LOOP RUNNING" : "LOOP STOPPED"}
-            tone={running ? "positive" : "muted"}
+            label={
+              running
+                ? unfed
+                  ? "LOOP RUNNING · UNFED"
+                  : "LOOP RUNNING"
+                : "LOOP STOPPED"
+            }
+            tone={running ? (unfed ? "warning" : "positive") : "muted"}
           />
         }
       >

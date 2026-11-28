@@ -1127,6 +1127,82 @@ class TestTheApiSurfaceIsLabelled:
                 assert verb not in path.lower(), f"API exposes a trading route: {path}"
 
 
+class TestAnUnfedLoopSaysItIsUnfed:
+    """`running` is true for a loop that will never see a quote, so one boolean cannot carry both facts.
+
+    Measured on a live process before this test existed: ``POST /v1/paper/start`` answered
+    ``started: true`` with ``running: true``, and eight seconds later ``quotes_observed`` and
+    ``instruments_tracked`` were both still ``0``. Nothing said why. The API's platform is unfed by
+    design — the runner is the process that polls — and a control surface that starts a starving
+    machine without saying so is the same defect as a dashboard that invents a number, only quieter.
+    """
+
+    @pytest.fixture
+    def client(self, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+        monkeypatch.delenv("NEXUS_AUDIT_BACKEND", raising=False)
+        return TestClient(create_app(settings=Settings()))
+
+    def test_the_overview_says_where_its_quotes_come_from(self, client: TestClient) -> None:
+        body = client.get("/v1/paper").json()
+        assert body["feed"] is None
+        assert body["feed_state"] == "NO_FEED_IN_THIS_PROCESS"
+        # The configured spec is published *beside* the disclosure rather than instead of it: the
+        # setting exists, and this process does not act on it. Publishing one without the other
+        # would either hide the configuration or imply a poller that is not there.
+        assert body["configured_feed"] == Settings().paper_feed
+        assert "nexus.paper.runner" in body["feed_reason"]
+
+    def test_starting_the_loop_never_reports_a_start_without_the_disclosure(self, client: TestClient) -> None:
+        body = client.post("/v1/paper/start").json()
+        assert body["started"] is True
+        assert body["stats"]["running"] is True
+        assert body["feed_state"] == "NO_FEED_IN_THIS_PROCESS", (
+            "a started loop that nothing feeds must say so in the same response that says it started"
+        )
+        assert body["feed"] is None
+
+    def test_a_running_loop_observing_nothing_is_distinguishable_from_a_fed_one(
+        self, client: TestClient
+    ) -> None:
+        """The state that was previously invisible: running, and starving, and saying which."""
+        client.post("/v1/paper/start")
+        body = client.get("/v1/paper").json()
+        assert body["stats"]["running"] is True
+        assert body["stats"]["quotes_observed"] == 0
+        assert body["stats"]["instruments_tracked"] == 0
+        assert body["feed_state"] == "NO_FEED_IN_THIS_PROCESS"
+        client.post("/v1/paper/stop")
+
+    def test_stopping_also_reports_it(self, client: TestClient) -> None:
+        """The stop response carries the disclosure because that is the other moment someone reads it."""
+        body = client.post("/v1/paper/stop").json()
+        assert body["stopped"] is True
+        assert body["feed_state"] == "NO_FEED_IN_THIS_PROCESS"
+
+    def test_a_platform_that_is_fed_says_so(self) -> None:
+        """Proves `feed_state` is a fact about the process and not a constant wearing a fact's shape."""
+        platform = build_paper_platform(Settings(paper_enabled=True))
+        assert platform.describe()["feed_state"] == "NO_FEED_IN_THIS_PROCESS"
+        fed = dataclasses.replace(platform, has_feed=True, configured_feed="okx-public:BTC-USDT-SWAP")
+        description = fed.describe()
+        assert description["feed_state"] == "FED"
+        assert description["feed"] == "okx-public:BTC-USDT-SWAP"
+        assert description["feed_reason"] is None
+
+    def test_the_disabled_reason_and_the_feed_reason_do_not_share_a_key(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Two different facts, two different keys — `reason` is why it will not start, `feed_reason`
+        is why it would observe nothing if it did."""
+        monkeypatch.delenv("NEXUS_AUDIT_BACKEND", raising=False)
+        client = TestClient(create_app(settings=Settings(paper_enabled=False)))
+        body = client.post("/v1/paper/start").json()
+        assert body["started"] is False
+        assert body["reason"].startswith("PAPER_DISABLED")
+        assert "feed_state" not in body
+        assert body.get("feed_reason") is None
+
+
 class TestTheRunnerIsAMachineNotAScaffold:
     """The composition root. Without it the loop is only ever driven by a test."""
 

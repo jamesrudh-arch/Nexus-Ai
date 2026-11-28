@@ -47,6 +47,41 @@ class PaperPlatform:
     analyzer: QuoteFlowAnalyzer
     enabled: bool
     stream_interval: float
+    #: The feed spec this process is configured with. Published because it is configured — and
+    #: published *beside* ``has_feed``, because on its own it would imply this process acts on it.
+    configured_feed: str = ""
+    #: Whether anything in **this** process produces quotes for the loop. The API's answer is no:
+    #: the runner is the process that fetches, and it feeds its own loop.
+    has_feed: bool = False
+
+    def feed_disclosure(self) -> dict[str, Any]:
+        """State plainly where this loop's quotes come from, or that nothing provides them.
+
+        A loop with no feeder still reports ``running: true``, because it *is* running — it is
+        running and starving, and those are two facts one boolean cannot carry. Measured on a live
+        process: ``POST /v1/paper/start`` answered ``started: true`` with ``running: true``, and eight
+        seconds later ``quotes_observed`` and ``instruments_tracked`` were both still ``0``. Nothing
+        in that response said so, and a reader of a dashboard showing a Start button that appears to
+        work concludes the machine is trading. It is not, and the process is the only party that
+        knows.
+        """
+        # `feed_reason`, not `reason`: the start route already answers with a `reason` when the
+        # platform is disabled, and two different facts sharing one key is how a UI shows the wrong
+        # one. They never collide at runtime, but a reader of the response cannot know that.
+        if self.has_feed:
+            return {"feed": self.configured_feed or None, "feed_state": "FED", "feed_reason": None}
+        return {
+            "feed": None,
+            "feed_state": "NO_FEED_IN_THIS_PROCESS",
+            "configured_feed": self.configured_feed or None,
+            "feed_reason": (
+                "NO_FEED_IN_THIS_PROCESS: this loop consumes quotes, but nothing in this process "
+                "produces them, so quotes_observed stays 0 and no analysis ever runs. The paper "
+                "runner (`python -m nexus.paper.runner`) is the process that fetches free public "
+                "quotes and feeds its own loop; this API serves state. Configured here and unused: "
+                f"{self.configured_feed or '(unset)'}."
+            ),
+        }
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -60,6 +95,7 @@ class PaperPlatform:
             "network_access": False,
             "credentials_required": False,
             "stream_interval_seconds": self.stream_interval,
+            **self.feed_disclosure(),
             "engine": self.engine.describe(),
             "analyzer": self.analyzer.describe(),
             "loop": self.loop.describe(),
@@ -143,6 +179,11 @@ def build_paper_platform(
         analyzer=analyzer,
         enabled=bool(settings.paper_enabled),
         stream_interval=float(settings.paper_stream_interval_seconds),
+        configured_feed=str(settings.paper_feed or ""),
+        # Nothing in this process calls `loop.on_quote`, so the loop is unfed here by design: the
+        # runner is the process that polls, and putting a poller in a request/response service is
+        # what the two-process split exists to avoid.
+        has_feed=False,
     )
 
 
@@ -288,6 +329,7 @@ def register_paper_routes(app: FastAPI, platform: PaperPlatform) -> None:
             "simulated": True,
             "environment": "PAPER",
             "can_place_live_orders": False,
+            **platform.feed_disclosure(),
             "stats": platform.loop.stats().to_dict(),
         }
 
@@ -299,6 +341,7 @@ def register_paper_routes(app: FastAPI, platform: PaperPlatform) -> None:
             "stopped": True,
             "simulated": True,
             "environment": "PAPER",
+            **platform.feed_disclosure(),
             "stats": platform.loop.stats().to_dict(),
         }
 
