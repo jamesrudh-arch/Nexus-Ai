@@ -13,6 +13,8 @@
  * from a market that stopped moving.
  */
 
+import { useMemo } from "react";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -28,6 +30,7 @@ import {
   StreamStatus,
   type Column,
 } from "@/components/ui";
+import { TimeSeriesChart, type ChartPoint } from "@/components/Chart";
 import { api } from "@/lib/api";
 import { formatBps, formatMoney, formatPrice, formatTimestamp } from "@/lib/format";
 import { usePaperStream, useStreamAge } from "@/lib/usePaperStream";
@@ -39,6 +42,10 @@ export default function PaperTradingPage() {
   const analysis = useQuery({
     queryKey: ["paper", "analysis"],
     queryFn: ({ signal }) => api.analysis(40, signal),
+  });
+  const fills = useQuery({
+    queryKey: ["paper", "fills"],
+    queryFn: ({ signal }) => api.fills(200, signal),
   });
 
   const stream = usePaperStream(true);
@@ -70,6 +77,22 @@ export default function PaperTradingPage() {
   // on an ephemeral store still reads false and this page says so instead of implying a database.
   const ledger = data?.engine.ledger;
   const blotterDurable = ledger?.durable === true;
+
+  // The blotter's fills, drawn as a price walk. The values are parsed to floats for the canvas only —
+  // the authoritative price of every fill stays the string-decimal in the blotter table below, and the
+  // chart caption is labelled a reconstruction (see components/Chart.tsx, rule 2).
+  const fillList = fills.data?.fills ?? [];
+  const instrument = fillList[0]?.instrument_id ?? "the configured instrument";
+  const priceSeries = useMemo<ChartPoint[]>(() => {
+    const list = fills.data?.fills ?? [];
+    return list
+      .filter((fill) => fill.filled_at)
+      .map((fill) => ({
+        time: Math.floor(Date.parse(fill.filled_at) / 1000),
+        value: Number(fill.price),
+      }))
+      .filter((point) => Number.isFinite(point.time) && Number.isFinite(point.value));
+  }, [fills.data]);
 
   return (
     <div className="space-y-4">
@@ -239,6 +262,23 @@ export default function PaperTradingPage() {
             </span>
           </span>
         </div>
+      </Panel>
+
+      {/* ---- the shape of the blotter ------------------------------------ */}
+      <Panel
+        title="Simulated fill price"
+        subtitle={`Every fill in the durable blotter for ${instrument}, priced against the synthetic quote it executed on — there is no live feed in this process, so these are simulated marks, not venue prices.`}
+        aside={<span className="label">{fillList.length} fills</span>}
+      >
+        <TimeSeriesChart
+          data={priceSeries}
+          color="#f39c12"
+          title={`${instrument} fill price`}
+          ariaLabel={`Simulated fill price for ${instrument} over time, ${priceSeries.length} fills`}
+          valuePrefix="$"
+          valueDigits={2}
+          empty="No fills in the blotter yet. Start the loop, or run the standalone runner, to trade."
+        />
       </Panel>
 
       {/* ---- the assumptions --------------------------------------------- */}

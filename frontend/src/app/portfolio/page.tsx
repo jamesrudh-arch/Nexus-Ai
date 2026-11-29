@@ -21,6 +21,8 @@
  * imply different work.
  */
 
+import { useMemo } from "react";
+
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -31,17 +33,33 @@ import {
   Stat,
   type Column,
 } from "@/components/ui";
+import { TimeSeriesChart, type ChartPoint } from "@/components/Chart";
 import { api } from "@/lib/api";
 import { formatAge, formatMoney, formatPercent, formatPrice, formatQuantity } from "@/lib/format";
-import type { PaperPosition } from "@/lib/types";
+import type { PaperFill, PaperPosition } from "@/lib/types";
 
 export default function PortfolioAndRisk() {
   const account = useQuery({ queryKey: ["paper", "account"], queryFn: ({ signal }) => api.account(signal) });
   const status = useQuery({ queryKey: ["status"], queryFn: ({ signal }) => api.status(signal) });
+  const fills = useQuery({
+    queryKey: ["paper", "fills"],
+    queryFn: ({ signal }) => api.fills(500, signal),
+  });
 
   const data = account.data;
   const positions = data?.positions ?? [];
   const equity = data ? parseDecimal(data.equity) : 0;
+
+  // The API serves the account's *current* equity as one point, which is why drawdown used to be
+  // UNAVAILABLE here. The blotter is the system of record and holds every fill, so the series is
+  // reconstructed from it to draw a picture — float math for a canvas, confined to these two helpers,
+  // never printed as an authoritative price (see reconstructEquity's note and components/Chart.tsx).
+  const starting = data ? parseDecimal(data.starting_cash) : 100_000;
+  const equitySeries = useMemo<ChartPoint[]>(
+    () => reconstructEquity(fills.data?.fills ?? [], starting),
+    [fills.data, starting],
+  );
+  const drawdown = useMemo(() => maxDrawdown(equitySeries), [equitySeries]);
 
   /** Share of equity each position represents, largest first. Real arithmetic on real notionals. */
   const concentration = positions
@@ -165,11 +183,43 @@ export default function PortfolioAndRisk() {
           </dl>
           <ul className="mt-3 space-y-2 border-t border-line pt-3 text-data text-muted">
             <Unavailable label="Factor exposures" reason="no factor model is implemented" />
-            <Unavailable label="Drawdown" reason="needs an equity series; the API serves one point" />
+            {equitySeries.length > 1 ? (
+              <li className="flex items-baseline justify-between gap-3">
+                <span className="label shrink-0">Max drawdown</span>
+                <span
+                  className="text-right text-warning"
+                  title="Reconstructed from the durable blotter; the API serves no equity series"
+                >
+                  ⚠ {(drawdown * 100).toFixed(2)}% peak-to-trough
+                </span>
+              </li>
+            ) : (
+              <Unavailable label="Drawdown" reason="needs fills in the blotter to reconstruct a series" />
+            )}
             <Unavailable label="Stress scenarios" reason="Scenario Studio (page 11) is not built" />
           </ul>
         </Panel>
       </div>
+
+      <Panel
+        title="Equity curve"
+        subtitle="Reconstructed from the durable blotter to draw a series the API does not serve (it gives one equity point, above). After a reset this spans the whole recorded history, not the current account's epoch — F-47."
+        aside={
+          <span className="label">
+            {equitySeries.length > 1 ? `${equitySeries.length - 1} fills` : "no fills"}
+          </span>
+        }
+      >
+        <TimeSeriesChart
+          data={equitySeries}
+          color="#3498db"
+          title="Equity"
+          ariaLabel={`Reconstructed simulated equity curve, ${equitySeries.length} points`}
+          valuePrefix="$"
+          valueDigits={2}
+          empty="No fills in the blotter yet, so there is no series to draw."
+        />
+      </Panel>
 
       <Panel title="Positions" subtitle="Simulated holdings, with the source of every mark">
         <DataTable<PaperPosition>
@@ -219,6 +269,59 @@ function parseDecimal(value: string | null | undefined): number {
   if (!value) return 0;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Rebuild an equity series from the blotter, for drawing only.
+ *
+ * This is the same arithmetic `rebuild_from_fills` performs server-side — start from capital, walk the
+ * fills in time order, mark to each fill's price — repeated in the browser because the API serves the
+ * account's current equity as a single point and the page needs a *series* to draw a curve and a
+ * drawdown. The numbers are JS floats for a canvas, not money: `parseDecimal` above is deliberately
+ * *not* reused here, because its contract confines it to proportions and forbids printing as money, and
+ * every authoritative figure on this page stays a string-decimal in the Stats and tables. After a reset
+ * the blotter spans epochs (F-47), so this curve is the whole recorded history rather than the current
+ * account's — which the panel subtitle states rather than hides.
+ */
+function reconstructEquity(fills: PaperFill[], starting: number): ChartPoint[] {
+  const sorted = fills
+    .filter((fill) => fill.filled_at)
+    .sort((left, right) => Date.parse(left.filled_at) - Date.parse(right.filled_at));
+  const firstAt = sorted[0]?.filled_at;
+  if (!firstAt) return [];
+  let cash = starting;
+  let position = 0;
+  const series: ChartPoint[] = [{ time: Math.floor(Date.parse(firstAt) / 1000) - 1, value: starting }];
+  for (const fill of sorted) {
+    const qty = Number(fill.quantity);
+    const price = Number(fill.price);
+    if (!Number.isFinite(qty) || !Number.isFinite(price)) continue;
+    const commission = Number(fill.commission);
+    const fee = Number.isFinite(commission) ? commission : 0;
+    if (fill.side === "BUY") {
+      cash -= qty * price + fee;
+      position += qty;
+    } else {
+      cash += qty * price - fee;
+      position -= qty;
+    }
+    series.push({
+      time: Math.floor(Date.parse(fill.filled_at) / 1000),
+      value: cash + position * price,
+    });
+  }
+  return series;
+}
+
+/** Largest peak-to-trough fall in the series, as a fraction. A proportion, so float math is in scope. */
+function maxDrawdown(series: ChartPoint[]): number {
+  let peak = Number.NEGATIVE_INFINITY;
+  let worst = 0;
+  for (const point of series) {
+    if (point.value > peak) peak = point.value;
+    if (peak > 0) worst = Math.max(worst, (peak - point.value) / peak);
+  }
+  return worst;
 }
 
 const positionColumns: Column<PaperPosition>[] = [
