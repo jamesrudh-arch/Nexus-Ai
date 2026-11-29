@@ -651,6 +651,69 @@ CREATE INDEX IF NOT EXISTS ix_paper_reset_account ON paper_reset (account_id);
 CREATE INDEX IF NOT EXISTS ix_paper_reset_at      ON paper_reset (reset_at DESC);
 """
 
+_MEMORY_CONFIDENCE_BAND = """
+-- 0009: the confidence band F-24 asked for, whose shape D-057's ruling 2 settled as two endpoints —
+-- confidence_low and confidence_high — added beside the confidence point and not in place of it.
+--
+-- F-24 (Stage 8.1, docs/15 §12) is that a belief carries one confidence number where docs/10 §3.1
+-- asks for confidence "as a band", and D-035 approved "beliefs as bands". Migration 0005 named these
+-- two columns as what it deliberately did not add, because a band is an interval on the confidence
+-- axis while valid_from and valid_until are on the time axis, so after 0005 a belief still carried
+-- exactly one number. D-057's ruling 2 authorised this batch and settled the shape as two columns,
+-- on §10.2's measurement that two endpoints are strictly more expressive than a width under
+-- NUMERIC(6,5): a width is a magnitude and inherits the one-digit-before-the-point ceiling, so a
+-- band from -9.9 to 9.9 is expressible as two endpoints and not as a width of 19.8. A width column
+-- also needed a second ruling about whether it is half or full, and an unruled ambiguity in a column
+-- is what docs/15 §12.8 was opened for.
+--
+-- Both bounds stay unbounded, which D-054 ruled for confidence and §12.2 re-confirmed for the band
+-- rather than re-asking: there is no 0..1 rule, only NUMERIC(6,5)'s own magnitude ceiling and scale.
+-- The writer enforces both at the boundary — confidence_text refuses a value PostgreSQL would
+-- overflow or silently round — and the CHECK below enforces numeric-ness. A negative bound is
+-- accepted, a bound of 9.99999 is accepted, and 10 is refused, the same envelope confidence has had.
+--
+-- The ordering is enforced in the writer and not in a CHECK here, on 8.5's valid_until <= valid_from
+-- precedent: intelligence/memory.py refuses confidence_high at or below confidence_low, INCLUDING
+-- equality, because a band whose two ends meet bounds nothing and is the point estimate docs/10 §3.1
+-- calls a defect wearing two columns. A cross-column CHECK could express it, but the rule this schema
+-- follows is that a relationship between two columns is the writer's to refuse — 0005 put the
+-- interval's ordering there too — so a caller is told which two values disagreed rather than handed a
+-- constraint violation from the database with nothing named in it.
+--
+-- The CHECK on each bound mirrors the one 0004 put on confidence, and for the same reason: the
+-- portable target declares NUMERIC(6,5) and this schema stores every numeric as TEXT so a Decimal
+-- survives as its exact string, so the CHECK is what makes the TEXT column numeric the way the
+-- target's type does. It is leaky in exactly the way confidence's is — CAST('0.5abc' AS REAL) is
+-- 0.5, so the CHECK admits it — and the writer is the real validator, refusing '0.5abc' because
+-- Decimal will not parse it. The PostgreSQL parity test pins that the target declares no such CHECK,
+-- so the divergence stays the one 0004 recorded rather than widening: SQLite guards numeric-ness
+-- with a CHECK and PostgreSQL with the type, and neither DDL alone shows the whole rule.
+--
+-- Both are nullable with no default and no index, each on the precedent of the columns 0005 and 0006
+-- added. Nullable because not every memory item is a belief with a band — an OBSERVATION has no
+-- confidence and needs no interval on the confidence axis — and NULL means "no bound was stated",
+-- which is not the claim "the band is the whole axis". No index because nothing queries by band yet,
+-- and an index with no reader behind it is machinery nobody reads, the reasoning 0005 used to decline
+-- an index on valid_until and 0006 on expires_at. memory_items() therefore still scans, and still
+-- says so in its own docstring rather than leaving it to be discovered by whoever hits it.
+--
+-- What this migration deliberately does NOT decide, because §12.2 is explicit that 8.8 must ask it
+-- rather than decide it. Adding the band leaves the existing confidence column exactly as every prior
+-- migration and the writer have left it — one independently written point estimate — and changes no
+-- existing row's meaning, which is the reversible posture. What confidence BECOMES now that a band
+-- sits beside it is a third question with three readings (redundant and left unwritten, the midpoint
+-- derived from the two ends, or a third independent claim beside the band), only one of which is
+-- irreversible, and it goes to the owner on this batch's board rather than being settled in a
+-- migration that can never be taken back. This is the reversible half: it adds two columns and
+-- decides nothing about the third.
+ALTER TABLE memory_item ADD COLUMN confidence_low TEXT
+    CHECK (confidence_low IS NULL OR CAST(confidence_low AS REAL) <> 0.0
+           OR confidence_low IN ('0', '0.0', '0.00', '0.000', '0.0000', '0.00000'));
+ALTER TABLE memory_item ADD COLUMN confidence_high TEXT
+    CHECK (confidence_high IS NULL OR CAST(confidence_high AS REAL) <> 0.0
+           OR confidence_high IN ('0', '0.0', '0.00', '0.000', '0.0000', '0.00000'));
+"""
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         version="0001_operational",
@@ -720,5 +783,19 @@ MIGRATIONS: tuple[Migration, ...] = (
         # the blotter only by convention (reset_at against paper_fill.filled_at) and by no foreign key,
         # so it is never deferred for a table it does not have. It lands after 0007 because forward-only
         # ordering is a property of the log, not of the subject matter.
+    ),
+    Migration(
+        version="0009_memory_confidence_band",
+        description="give memory_item the confidence band F-24 asked for and D-057's ruling 2 settled "
+        "the shape of — confidence_low and confidence_high, two endpoints added beside the confidence "
+        "point, both unbounded and ordered by the writer, with what confidence itself becomes left to "
+        "the board rather than decided here (F-24, §12.2)",
+        sql=_MEMORY_CONFIDENCE_BAND,
+        # `memory_item` arrives from 0002, so naming it is what makes this migration deferrable and
+        # *reported* rather than fatal on a backend where the intelligence tables are absent (F-20) —
+        # the same reason 0005 and 0006 name it. It lands after 0008 because forward-only ordering is a
+        # property of the log, not of the subject matter, and the band is a memory concern that happens
+        # to be ruled after the paper batches.
+        requires="memory_item",
     ),
 )

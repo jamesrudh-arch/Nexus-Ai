@@ -1469,13 +1469,18 @@ class SqlOperationalStore:
         is not ``valid_from``, which is when the claim starts to hold in the world — collapsing the two
         would be the same mistake F-14 named, in a different pair of columns.
 
-        The three columns migration ``0005_memory_beliefs`` added, and the ``expires_at`` migration
-        ``0006_memory_expiry`` added, are stored as given. None of the four is ``NOT NULL`` without a
-        default, and none is checked here: a belief whose confidence has no validity interval and no change
-        conditions is what ``docs/10`` §3.1 calls a defect, and an expiry in the past is a row this system
-        should stop serving rather than a row that should never have been written. Both refusals live in
+        The three columns migration ``0005_memory_beliefs`` added, the ``expires_at`` migration
+        ``0006_memory_expiry`` added, and the ``confidence_low``/``confidence_high`` band migration
+        ``0009_memory_confidence_band`` added, are stored as given. None of the six is ``NOT NULL`` without
+        a default, and the projection checks none of them: a belief whose confidence has no validity
+        interval and no change conditions is what ``docs/10`` §3.1 calls a defect, an expiry in the past is
+        a row this system should stop serving rather than a row that should never have been written, and a
+        band whose high end meets or falls below its low end bounds nothing. Those refusals live in
         ``intelligence.memory.record_memory_item``, because a projection that refused a row would fail the
-        replay of an event the chain already holds.
+        replay of an event the chain already holds. The two band bounds do carry the schema's numeric
+        ``CHECK`` — the one ``0004`` put on ``confidence``, which ``0009`` mirrors — but that is a
+        constraint on the column, not a refusal this projection applies: it fires on a raw write of a
+        non-numeric bound, which the writer's ``confidence_text`` has already refused upstream.
 
         ``cited_by`` is stored from the payload as canonical JSON text (the ``TEXT[]`` translation). The
         writer always emits an empty list: an item cannot cite itself into being cited, and a caller who
@@ -1496,9 +1501,9 @@ class SqlOperationalStore:
             conn.execute(
                 """INSERT OR REPLACE INTO memory_item
                    (memory_id, kind, scope, subject, body, created_at, superseded_by, cited_by,
-                    confidence, payload, audit_ref, valid_from, valid_until, change_conditions,
-                    expires_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    confidence, confidence_low, confidence_high, payload, audit_ref, valid_from,
+                    valid_until, change_conditions, expires_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     memory_id,
                     str(payload.get("kind") or "OBSERVATION"),
@@ -1509,6 +1514,8 @@ class SqlOperationalStore:
                     _text(payload.get("superseded_by")),
                     _json_list(payload.get("cited_by")),
                     _text(payload.get("confidence")),
+                    _text(payload.get("confidence_low")),
+                    _text(payload.get("confidence_high")),
                     dumps_canonical(payload.get("payload") or {}),
                     _text(audit_ref),
                     _text(payload.get("valid_from")),

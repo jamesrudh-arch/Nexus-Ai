@@ -25,16 +25,23 @@
 -- and no route serves it — because `docs/10` §3.2's V1–V3 verification gates finalise at Stage 11 and are
 -- what would consume it.
 --
--- One thing this file still deliberately does not declare, because no batch has ruled on it. There is no
--- confidence band: `confidence` stays one NUMERIC(6,5) point, while `docs/10` §3.1 asks for it "as a band"
--- and D-035 approved "beliefs as bands". That is F-24 (`docs/15` §12), recorded rather than fixed, because
--- a band is two columns and the shape of a band has no ruling behind it.
+-- Stage 8.8 added the confidence band F-24 asked for, on the same terms as 8.5 and 8.7: declared below
+-- where it always was for this file, reaching SQLite through migration `0009_memory_confidence_band` (two
+-- `ADD COLUMN`s) rather than through an edit of `0002_memory` there. `docs/10` §3.1 asks for confidence
+-- "as a band" and D-035 approved "beliefs as bands", but a band had no ruling behind it until D-057's
+-- ruling 2 settled the shape as two endpoints, `confidence_low` and `confidence_high`, both NUMERIC(6,5)
+-- and both unbounded. Ruling 2 chose endpoints over a width because a width is a magnitude and would
+-- inherit the one-digit-before-the-point ceiling, so a band from -9.9 to 9.9 is two endpoints and not a
+-- width of 19.8. What the ruling did NOT settle, and what 8.8 therefore asks rather than decides (§12.2),
+-- is what `confidence` itself becomes beside the band — redundant, the midpoint, or a third independent
+-- claim — so the band is added beside the point and the point is left exactly as every prior file left it.
 --
 -- All timestamps are TIMESTAMPTZ in UTC. Confidence uses NUMERIC, never FLOAT — here. The SQLite side
 -- keeps memory_item.confidence as TEXT and constrains it with a CHECK instead, because SQLite's NUMERIC
 -- affinity would store a REAL, i.e. a float, and this schema's rule is that Decimals travel as strings:
--- 26 numeric columns across 8 tables are TEXT for that reason today, and 19 across 7 were before 0004
--- added venue_instrument_mapping's seven. Migration 0004 considered changing the type and rejected it;
+-- 28 numeric columns across 8 tables are TEXT for that reason today, and 19 across 7 were before 0004
+-- added venue_instrument_mapping's seven (8.8's confidence band, confidence_low and confidence_high, are
+-- the two that took 26 to 28). Migration 0004 considered changing the type and rejected it;
 -- the CHECK is what it added. tests/test_schema_fidelity.py re-derives that count from both DDLs.
 
 BEGIN;
@@ -119,7 +126,31 @@ CREATE TABLE IF NOT EXISTS memory_item (
     -- no route, no policy. D-055's ruling 4 is that the column is stored and acted on by nothing until
     -- Stage 11 finalises the V1–V3 gates that would consume it, because a filter invented here would be
     -- an expiry policy nobody has ruled on, wearing a WHERE clause.
-    expires_at       TIMESTAMPTZ
+    expires_at       TIMESTAMPTZ,
+    -- Stage 8.8, F-24: `docs/10` §3.1 asks for confidence "as a band" and D-035 approved "beliefs as
+    -- bands", but until D-057's ruling 2 settled the shape a band had no ruling behind it, so 0005 named
+    -- these two columns as what it deliberately did not add and `confidence` stayed one point. Ruling 2
+    -- chose two endpoints over a width because a width is a magnitude and would inherit NUMERIC(6,5)'s
+    -- one-digit-before-the-point ceiling, so a band from -9.9 to 9.9 is expressible as two endpoints and
+    -- not as a width of 19.8. Both are NUMERIC(6,5), the same type as `confidence`, and both stay
+    -- unbounded on D-054's ruling re-confirmed by §12.2 — no 0..1 rule, only the type's own magnitude
+    -- ceiling and scale. The ordering (`confidence_high` at or below `confidence_low` refused, including
+    -- equality, on 8.5's `valid_until <= valid_from` precedent) is the writer's to refuse in
+    -- nexus/intelligence/memory.py rather than a CHECK here, because it is a relationship between two
+    -- columns and not a format either one has on its own. SQLite reaches these two by appending them
+    -- (migration 0009, two ADD COLUMNs), so its column order differs from the order declared here, and
+    -- tests/test_schema_fidelity.py compares names, types, nullability and foreign keys, not position.
+    -- The target declares no CHECK on them, and `confidence` keeps the one 0004 added only on the SQLite
+    -- side — the divergence tests/test_postgres_store.py pins rather than papers over.
+    --
+    -- What this file does NOT settle, because §12.2 says 8.8 must ask it rather than decide it: what
+    -- `confidence` becomes now that a band sits beside it. Adding the two endpoints leaves `confidence`
+    -- exactly as it has always been — one independently written point — and changes no row's meaning,
+    -- which is the reversible half. The third question (redundant, the midpoint, or a third independent
+    -- claim, only one of which is reversible) is on 8.8's board for the owner, not in a migration that
+    -- can never be taken back.
+    confidence_low   NUMERIC(6, 5),
+    confidence_high  NUMERIC(6, 5)
 );
 CREATE INDEX IF NOT EXISTS ix_memory_kind    ON memory_item (kind);
 CREATE INDEX IF NOT EXISTS ix_memory_created ON memory_item (created_at DESC);

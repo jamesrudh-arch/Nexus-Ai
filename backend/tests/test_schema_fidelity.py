@@ -358,6 +358,12 @@ class TestMigration0004:
         # the 3 it actually applies rather than an inflated one — F-27's defect, which D-056 ruled not
         # to fix in the counter, is simply not repeated here.
         "0008_paper_reset": "6c93f61b74390662429b64bd78a917f70c7e1f8dadfe7cce80bfdbe277982a77",
+        # 0009 is F-24's confidence band (D-057 ruling 2), the two endpoints confidence_low and
+        # confidence_high. New, so adding its line is the normal case, and its comment prose is
+        # semicolon-free on the same F-27 discipline 0008 follows, so its recorded statement count is the
+        # 2 ALTERs it actually applies. The shape was ruled; what the existing confidence column becomes
+        # beside the band is §12.2's third question, asked on the board and not settled by this migration.
+        "0009_memory_confidence_band": "edcc27d792c5e9c2baa3953cb7b2e31bd743a9662c688c4dd62aea23484b7de3",
     }
 
     def test_no_applied_migration_was_edited(self) -> None:
@@ -378,6 +384,9 @@ class TestMigration0004:
         assert counts["0004_memory_fidelity"] == 15, "0004 rebuilds two tables and creates one"
         assert counts["0005_memory_beliefs"] == 4, "0005 is four ADD COLUMNs and nothing else"
         assert counts["0006_memory_expiry"] == 1, "0006 is one ADD COLUMN and nothing else"
+        # 0009 is two ADD COLUMNs and nothing else, and the count is honest because its comment prose
+        # carries no semicolons — F-27's defect (a `;` in a comment counted as a statement) not repeated.
+        assert counts["0009_memory_confidence_band"] == 2, "0009 is two ADD COLUMNs and nothing else"
 
     def test_the_rebuild_preserves_existing_rows(self, tmp_path: Path) -> None:
         """Both tables are empty today, but a migration that is only safe on an empty table will be run
@@ -475,18 +484,22 @@ class TestMigration0005:
             "clock, which is what F-14 spent a batch separating"
         )
         # F-24: a band is an interval on the confidence axis, so it is two columns, and neither was ruled
-        # into this batch. Pinning the absence is what stops a later reader inferring that the three new
-        # columns delivered "confidence as a band" — they are on the time axis.
-        assert (
-            not {
+        # into THIS batch (0005). Re-aimed by Stage 8.8, not deleted: migration 0009 now adds the band, so
+        # what is still true — and what this test is *about* — is that **0005** added no band column. The
+        # subject is the migration's scope, not the live table, exactly as the expires_at assertion above
+        # was re-aimed by 8.7 when 0006 arrived. Asserted against the *statements* rather than the table,
+        # because the table legitimately carries the band after 0009; `TestMigration0009` below owns it now.
+        assert not any(
+            band_name in statement
+            for statement in applied
+            for band_name in (
                 "confidence_low",
                 "confidence_high",
                 "confidence_min",
                 "confidence_max",
                 "confidence_band",
-            }
-            & memory
-        )
+            )
+        ), "0005 added the time axis and the contradicts link, not the confidence band; 0009 is the band"
 
     def test_it_is_additive_and_an_existing_row_keeps_every_value(self, tmp_path: Path) -> None:
         """Build the pre-0005 schema, write a row, then apply 0005 on top of it.
@@ -617,15 +630,18 @@ class TestMigration0006:
         report = store.migrations
         assert report is not None
         assert [item.version for item in report.applied] == [m.version for m in MIGRATIONS]
-        assert [item.version for item in report.applied][-3:] == [
+        assert [item.version for item in report.applied][-4:] == [
             "0006_memory_expiry",
-            # 0007 lands after 0006 even though its subject is the trading path rather than memory, and
-            # 0008 (the F-47 reset boundary) lands after 0007 for the same reason: forward-only ordering
-            # is a property of the log, not of the subject matter, so a migration about paper trading
-            # still cannot be inserted earlier than one already applied.
+            # 0007 lands after 0006 even though its subject is the trading path rather than memory, 0008
+            # (the F-47 reset boundary) lands after 0007, and 0009 (F-24's confidence band, a memory
+            # concern) lands after 0008 — all for the same reason: forward-only ordering is a property of
+            # the log, not of the subject matter, so none can be inserted earlier than one already applied.
+            # Widened from the last three to the last four by 8.8, not re-aimed away from 0006: the test's
+            # subject is still that 0006 applied and precedes every migration after it.
             "0007_paper_ledger",
             "0008_paper_reset",
-        ], "0006 precedes 0007 precedes 0008, and forward-only means none can be inserted earlier"
+            "0009_memory_confidence_band",
+        ], "0006 precedes 0007 precedes 0008 precedes 0009, and forward-only means none can move earlier"
         assert report.skipped == (), [s.reason for s in report.skipped]
         store.close()
 
@@ -769,6 +785,205 @@ class TestMigration0006:
         # strengthen — text that mentions a thing is not text that does it.
 
 
+class TestMigration0009:
+    """F-24's confidence band: two endpoints on `memory_item`, beside the point and not replacing it.
+
+    D-057's ruling 2 settled the shape as two columns, `confidence_low` + `confidence_high`, on §10.2's
+    measurement that two endpoints are strictly more expressive than a width under `NUMERIC(6,5)` — a width
+    is a magnitude and inherits the one-digit-before-the-point ceiling, so `-9.9 … 9.9` is two endpoints and
+    not a width of `19.8`. So what is asserted here is that the two endpoints arrive, that they are the shape
+    ruled and not a width or a min/max pair, that they carry the same numeric `CHECK` 0004 put on
+    `confidence` (the fidelity guard for the `NUMERIC`→`TEXT` translation), and that the *ordering* is the
+    writer's rather than a cross-column `CHECK`, on 8.5's `valid_until <= valid_from` precedent. What is
+    **not** asserted, because §12.2 says 8.8 must ask it rather than decide it, is anything about what
+    `confidence` becomes beside the band: the point is left exactly as every prior migration left it, and the
+    third question is on this batch's board.
+    """
+
+    def test_it_applies_after_0008_and_is_reported(self, tmp_path: Path) -> None:
+        path = tmp_path / "nexus.db"
+        audit = AuditLog(SqliteAuditStore(path))
+        store = SqliteOperationalStore(path, audit=audit)
+        report = store.migrations
+        assert report is not None
+        assert [item.version for item in report.applied] == [m.version for m in MIGRATIONS]
+        assert [item.version for item in report.applied][-3:] == [
+            "0007_paper_ledger",
+            "0008_paper_reset",
+            # 0009 lands last even though its subject is memory rather than paper, for the reason 0006's
+            # test gives: forward-only ordering is a property of the log, not of the subject matter.
+            "0009_memory_confidence_band",
+        ], "0009 is the latest applied migration, and forward-only means none can be inserted earlier"
+        assert report.skipped == (), [s.reason for s in report.skipped]
+        store.close()
+
+    def test_it_adds_exactly_the_two_endpoints_the_ruling_named(self, tmp_path: Path) -> None:
+        """Two on `memory_item` and neither on any other table; the shape ruling 2 chose and not another.
+
+        §10.2 measured three shapes and ruling 2 chose two endpoints. A single `confidence_width` needed a
+        second ruling about half- versus full-width and inherits the magnitude ceiling; a distribution is not
+        expressible in `NUMERIC(6,5)` at all. Pinning the two endpoint names — and the absence of every
+        spelling of the other shapes — stops a later reader inferring a width column was ruled, or renaming
+        an endpoint and calling it the same band.
+        """
+        conn = live_sqlite(tmp_path)
+        memory = {row[1] for row in conn.execute("PRAGMA table_info(memory_item)")}
+        evidence = {row[1] for row in conn.execute("PRAGMA table_info(evidence_ref)")}
+        dossier = {row[1] for row in conn.execute("PRAGMA table_info(dossier)")}
+        assert {"confidence_low", "confidence_high"} <= memory
+        assert not {"confidence_low", "confidence_high"} & evidence, "the band is on memory_item alone"
+        assert not {"confidence_low", "confidence_high"} & dossier
+        assert not {"confidence_width", "confidence_min", "confidence_max", "confidence_band"} & memory, (
+            "the shapes ruling 2 did not choose are genuinely absent, so the band cannot be mistaken for one"
+        )
+        migration = next(m for m in MIGRATIONS if m.version == "0009_memory_confidence_band")
+        applied = [" ".join(statement.split()) for statement in applied_statements(migration.sql)]
+        assert len(applied) == 2, applied
+        assert applied[0].startswith("ALTER TABLE memory_item ADD COLUMN confidence_low TEXT")
+        assert applied[1].startswith("ALTER TABLE memory_item ADD COLUMN confidence_high TEXT")
+        assert "CHECK (confidence_low IS NULL" in applied[0], "the low bound carries the numeric CHECK"
+        assert "CHECK (confidence_high IS NULL" in applied[1], "the high bound carries the numeric CHECK"
+        # And the two counts agree, because 0009's comment carries no semicolons — deliberately, on the
+        # F-27 discipline 0008 follows, so this batch adds nothing to the inflated tally.
+        assert migration.statements == 2
+
+    def test_the_bounds_are_nullable_and_carry_the_same_numeric_check_as_confidence(
+        self, tmp_path: Path
+    ) -> None:
+        """`TEXT`, nullable, no default, and the `CHECK` 0004 put on `confidence` — mirrored, not reinvented.
+
+        The portable target declares `NUMERIC(6,5)` for both bounds and this schema stores every numeric as
+        `TEXT` so a Decimal survives as its exact string, so the `CHECK` is what makes the `TEXT` column
+        numeric the way the target's type does. It is the same guard `confidence` carries, with the column
+        name substituted, because the three confidence-axis values are one declared type and should not be
+        guarded three different ways. `NULL` means "no bound was stated", which is not "the band is the whole
+        axis", and no default collapses the two.
+        """
+        conn = live_sqlite(tmp_path)
+        info = {row[1]: row for row in conn.execute("PRAGMA table_info(memory_item)")}
+        for name in ("confidence_low", "confidence_high"):
+            column = info[name]
+            assert column[2] == "TEXT", column
+            assert column[3] == 0, f"{name} is not NOT NULL: an OBSERVATION has no band and needs none"
+            assert column[4] is None, f"{name} has no default, so an unstated bound stays NULL: {column[4]!r}"
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO memory_item (memory_id, body, created_at, confidence_low) "
+                "VALUES ('MEM-JUNK','b','2026-11-28T15:00:00+00:00','not-a-number')"
+            )
+        conn.execute(
+            "INSERT INTO memory_item (memory_id, body, created_at, confidence_low, confidence_high) "
+            "VALUES ('MEM-OK','b','2026-11-28T15:00:00+00:00','-9.9','9.99999')"
+        )
+        conn.commit()
+        row = conn.execute("SELECT confidence_low, confidence_high FROM memory_item").fetchone()
+        assert row == ("-9.9", "9.99999"), "unbounded on D-054, re-confirmed for the band by §12.2"
+
+    def test_it_is_additive_and_an_existing_row_keeps_every_value(self, tmp_path: Path) -> None:
+        """Build the pre-0009 schema, write a row with a confidence point, apply 0009, read it back.
+
+        The point is what §12.2's third question is about, so this is the assertion that the migration does
+        **not** decide it: an existing row's `confidence` is byte-identical after the band arrives and the two
+        new columns are `NULL` on it. No row's meaning changed, which is what makes this the reversible half.
+        """
+        conn = sqlite3.connect(tmp_path / "additive.db")
+        conn.executescript("CREATE TABLE audit_log (seq INTEGER PRIMARY KEY);")
+        for migration in MIGRATIONS:
+            if migration.version == "0009_memory_confidence_band":
+                break
+            conn.executescript(migration.sql)
+        stamp = "2026-11-27T15:00:00+00:00"
+        conn.execute(
+            "INSERT INTO memory_item (memory_id, body, created_at, confidence, valid_from, valid_until, "
+            "change_conditions, expires_at) VALUES (?,?,?,?,?,?,?,?)",
+            ("MEM-1", "kept", stamp, "0.25", stamp, stamp, "a funding flip", None),
+        )
+        conn.commit()
+        before = {row[1] for row in conn.execute("PRAGMA table_info(memory_item)")}
+        assert not {"confidence_low", "confidence_high"} & before, "the pre-0009 schema is F-24's gap"
+
+        conn.executescript(next(m.sql for m in MIGRATIONS if m.version == "0009_memory_confidence_band"))
+
+        row = conn.execute(
+            "SELECT memory_id, body, confidence, confidence_low, confidence_high, valid_from, valid_until, "
+            "change_conditions FROM memory_item"
+        ).fetchone()
+        assert row == ("MEM-1", "kept", "0.25", None, None, stamp, stamp, "a funding flip")
+        assert {r[1] for r in conn.execute("PRAGMA table_info(memory_item)")} == before | {
+            "confidence_low",
+            "confidence_high",
+        }
+
+    def test_0004s_check_on_confidence_survives_it(self, tmp_path: Path) -> None:
+        """The third `ADD COLUMN` migration on `memory_item` in a row, and confidence's `CHECK` still fires.
+
+        0005 proved an append does not drop a `CHECK` and 0006 proved it again; this is the base case for the
+        third, because an induction trusted across three migrations is worth one direct check each time.
+        """
+        conn = live_sqlite(tmp_path)
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO memory_item (memory_id, body, created_at, confidence) "
+                "VALUES ('MEM-JUNK','b','2026-11-28T15:00:00+00:00','not-a-number')"
+            )
+        conn.execute(
+            "INSERT INTO memory_item (memory_id, body, created_at, confidence, confidence_low, "
+            "confidence_high) VALUES ('MEM-OK','b','2026-11-28T15:00:00+00:00','0.25','0.1','0.9')"
+        )
+        conn.commit()
+        assert conn.execute("SELECT confidence FROM memory_item").fetchone()[0] == "0.25"
+
+    def test_no_index_was_built_for_a_column_nothing_queries(self, tmp_path: Path) -> None:
+        """An index with no reader behind it is machinery nobody reads — 0005's reason for `valid_until`,
+        0006's for `expires_at`, and the same here: nothing queries by band yet, so `memory_items()` scans."""
+        conn = live_sqlite(tmp_path)
+        indexes = {r[1] for r in conn.execute("PRAGMA index_list(memory_item)")}
+        assert indexes == {"ix_memory_kind", "ix_memory_created", "sqlite_autoindex_memory_item_1"}, indexes
+        assert not any("confidence" in name for name in indexes), indexes
+        sql = next(m.sql for m in MIGRATIONS if m.version == "0009_memory_confidence_band")
+        assert "CREATE INDEX" not in sql
+
+    def test_the_target_declares_the_two_endpoints_inline_and_not_as_alterations(self) -> None:
+        """Same reason as 0005's four and 0006's one: `parse_postgres` reads `CREATE TABLE` only, so an
+        ALTER-only target would be invisible to the fidelity gate — F-15. The target states the end state."""
+        pg = parse_postgres(_postgres_ddl())
+        for name in ("confidence_low", "confidence_high"):
+            assert pg["memory_item"][name]["type"] == "NUMERIC", pg["memory_item"][name]
+            assert pg["memory_item"][name]["notnull"] is False
+        assert pg["memory_item"]["confidence"]["type"] == "NUMERIC", "the point keeps its own type"
+        assert "confidence_low" not in pg["evidence_ref"]
+        altering = [
+            path.name
+            for path in sorted(MIGRATIONS_DIR.glob("*.sql"))
+            if "ALTER TABLE memory_item" in path.read_text()
+        ]
+        assert altering == [], altering
+
+    def test_the_ordering_is_the_writers_rule_and_not_a_cross_column_check(self, tmp_path: Path) -> None:
+        """The schema permits an inverted band; the writer refuses it. That division is the point.
+
+        8.5 put `valid_until <= valid_from` in the writer rather than a `CHECK`, and §12.2 puts the band's
+        ordering on the same precedent: a relationship between two columns is the writer's to refuse, so a
+        caller is told which two values disagreed rather than handed a constraint violation with nothing named
+        in it. A raw `INSERT` of an inverted band is therefore *accepted* by SQLite — each `CHECK` guards its
+        own column's numeric-ness, not the pair's order — and `record_memory_item` is what refuses it, which
+        `tests/test_memory_writer.py` pins. Asserting the schema permits it stops a later reader "fixing" the
+        writer by adding a cross-column `CHECK` and silently moving the refusal into the database.
+        """
+        conn = live_sqlite(tmp_path)
+        conn.execute(
+            "INSERT INTO memory_item (memory_id, body, created_at, confidence_low, confidence_high) "
+            "VALUES ('MEM-INVERTED','b','2026-11-28T15:00:00+00:00','0.8','0.3')"
+        )
+        conn.commit()
+        row = conn.execute("SELECT confidence_low, confidence_high FROM memory_item").fetchone()
+        assert row == ("0.8", "0.3"), "the schema stores an inverted band; only the writer refuses it"
+        sql = next(m.sql for m in MIGRATIONS if m.version == "0009_memory_confidence_band")
+        applied = [" ".join(statement.split()) for statement in applied_statements(sql)]
+        assert "confidence_high" not in applied[0], "the low bound's CHECK names only itself, not the pair"
+        assert "confidence_low" not in applied[1], "the high bound's CHECK names only itself, not the pair"
+
+
 class TestConfidenceConstraint:
     """`memory_item.confidence` stays TEXT and gains a CHECK. Both halves are deliberate."""
 
@@ -858,10 +1073,11 @@ class TestConfidenceConstraint:
 
     def test_the_column_stays_text_on_purpose(self, tmp_path: Path) -> None:
         """Pinned so the choice is argued rather than discovered. The PostgreSQL target says
-        NUMERIC(6,5); SQLite's NUMERIC affinity would store a REAL, i.e. a float, and all 26 numeric
+        NUMERIC(6,5); SQLite's NUMERIC affinity would store a REAL, i.e. a float, and all 28 numeric
         columns across 8 tables in this schema are TEXT precisely so Decimals survive as strings (19
-        across 7 before 0004 added `venue_instrument_mapping`). Changing this one column would make it
-        the only float-backed numeric column in the applied schema.
+        across 7 before 0004 added `venue_instrument_mapping`, and 26 before 8.8's confidence band added
+        `confidence_low` and `confidence_high`). Changing this one column would make it the only
+        float-backed numeric column in the applied schema.
         """
         conn = self._conn(tmp_path)
         kinds = {r[1]: r[2] for r in conn.execute("PRAGMA table_info(memory_item)")}

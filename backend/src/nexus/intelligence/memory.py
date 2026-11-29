@@ -157,14 +157,20 @@ CONFIDENCE_PRECISION = 6
 CONFIDENCE_SCALE = 5
 
 
-def confidence_text(confidence: str | Decimal | int) -> str:
-    """Normalise a confidence to the exact string the store will hold, or refuse it.
+def confidence_text(confidence: str | Decimal | int, name: str = "confidence") -> str:
+    """Normalise one ``NUMERIC(6,5)`` confidence value to the exact string the store will hold, or refuse it.
+
+    ``name`` labels the value in a refusal and defaults to ``confidence``. Stage 8.8's band passes
+    ``confidence_low`` and ``confidence_high`` so a caller is told *which* of the three confidence-axis
+    values disagreed, the same reason :func:`_aware` takes a ``name`` for the clock it is refusing. The
+    rule is one rule over all three: they are the same declared type, so they get the same validation.
 
     The value is checked against the type the portable target declares, because nothing below this
-    function can: the applied column is ``TEXT`` on purpose and migration ``0004``'s ``CHECK`` proves
-    numeric-ness without bounding the range, so a magnitude PostgreSQL would reject and a scale it would
-    silently round both reach the database unchallenged. Refusing them here is what makes the two schemas
-    agree at the writer instead of at promotion.
+    function can: the applied column is ``TEXT`` on purpose and a migration ``CHECK`` (``0004``'s for
+    ``confidence``, ``0009``'s for the two band bounds) proves numeric-ness without bounding the range, so a
+    magnitude PostgreSQL would reject and a scale it would silently round both reach the database
+    unchallenged. Refusing them here is what makes the two schemas agree at the writer instead of at
+    promotion.
 
     The caller's own string form is returned rather than a reformatted one, because ``store/serialise.py``'s
     rule is that a Decimal travels as its exact string and a normalisation nobody asked for is a precision
@@ -172,42 +178,42 @@ def confidence_text(confidence: str | Decimal | int) -> str:
     """
     if isinstance(confidence, bool):
         raise ValueError(
-            f"confidence must be a number, not {confidence!r}: a bool is an int in Python and Decimal "
-            "accepts it, so without this refusal True would be stored as a confidence of one"
+            f"{name} must be a number, not {confidence!r}: a bool is an int in Python and Decimal "
+            f"accepts it, so without this refusal True would be stored as a {name} of one"
         )
     if isinstance(confidence, float):
         raise ValueError(
-            f"confidence must be a Decimal or its exact string form, not a float ({confidence!r}). "
+            f"{name} must be a Decimal or its exact string form, not a float ({confidence!r}). "
             "store/serialise.py's first rule is that a Decimal never becomes a float, and a float passed "
             "in is already the lossy half of that mistake"
         )
     text = str(confidence).strip() if not isinstance(confidence, Decimal) else str(confidence)
     if not text:
-        raise ValueError("confidence must be a number or None; an empty string is neither")
+        raise ValueError(f"{name} must be a number or None; an empty string is neither")
     try:
         value = Decimal(text)
     except InvalidOperation as exc:
         raise ValueError(
-            f"confidence {text!r} is not a number. The applied column is TEXT and migration 0004's CHECK "
-            "is what makes it numeric, so this refusal is the writer agreeing with the CHECK rather than "
-            "leaving the database to say it"
+            f"{name} {text!r} is not a number. The applied column is TEXT and a CHECK is what makes it "
+            "numeric, so this refusal is the writer agreeing with the database rather than leaving it to "
+            "say so"
         ) from exc
     if not value.is_finite():
         raise ValueError(
-            f"confidence must be finite; got {text!r}. NaN and Infinity are Decimal values, so the CHECK "
-            "that casts to REAL would not catch either, and neither is a confidence"
+            f"{name} must be finite; got {text!r}. NaN and Infinity are Decimal values, so the CHECK "
+            "that casts to REAL would not catch either, and neither is a value this column can hold"
         )
     digits, exponent = _scale_of(value)
     if exponent > CONFIDENCE_SCALE:
         raise ValueError(
-            f"confidence {text!r} carries {exponent} decimal places and the portable target declares "
+            f"{name} {text!r} carries {exponent} decimal places and the portable target declares "
             f"NUMERIC({CONFIDENCE_PRECISION},{CONFIDENCE_SCALE}), which holds {CONFIDENCE_SCALE}. "
             "PostgreSQL would round the rest away silently; this schema's rule is that a Decimal never "
             "loses precision on the way to disk, so the value is refused instead of rounded"
         )
     if digits > CONFIDENCE_PRECISION - CONFIDENCE_SCALE:
         raise ValueError(
-            f"confidence {text!r} needs {digits} digits before the decimal point and the portable target "
+            f"{name} {text!r} needs {digits} digits before the decimal point and the portable target "
             f"declares NUMERIC({CONFIDENCE_PRECISION},{CONFIDENCE_SCALE}), which leaves "
             f"{CONFIDENCE_PRECISION - CONFIDENCE_SCALE}. PostgreSQL would raise a numeric field overflow, "
             "so accepting it here would store a row a promotion under R-1's triggers could not carry"
@@ -283,6 +289,16 @@ class MemoryReceipt:
     body: str
     #: The exact string stored, or ``None``. Never a float — see :func:`confidence_text`.
     confidence: str | None
+    #: The band's two endpoints, or ``None`` when no band was stated. Stage 8.8 (F-24, D-057 ruling 2):
+    #: ``docs/10`` §3.1 asks for confidence "as a band", and a band is an interval on the confidence axis,
+    #: which is not the time axis ``valid_from``/``valid_until`` are on, so it is two columns of its own.
+    #: Both are unbounded (D-054, re-confirmed §12.2) and validated by :func:`confidence_text` exactly as
+    #: the point is, and the writer refuses ``confidence_high`` at or below ``confidence_low`` including
+    #: equality. What ``confidence`` itself becomes beside the band is §12.2's third question, put on this
+    #: batch's board and not decided here, so the point and the band are written independently and neither
+    #: is derived from the other.
+    confidence_low: str | None
+    confidence_high: str | None
     valid_from: str | None
     valid_until: str | None
     #: ``True`` when no end was stated, which is not the same as no end. Derived, not supplied.
@@ -312,6 +328,8 @@ class MemoryReceipt:
             "subject": self.subject,
             "body": self.body,
             "confidence": self.confidence,
+            "confidence_low": self.confidence_low,
+            "confidence_high": self.confidence_high,
             "valid_from": self.valid_from,
             "valid_until": self.valid_until,
             VALIDITY_OPEN_ENDED_KEY: self.validity_open_ended,
@@ -334,6 +352,8 @@ def record_memory_item(
     scope: str = MEMORY_SCOPE_GLOBAL,
     subject: str = "",
     confidence: str | Decimal | int | None = None,
+    confidence_low: str | Decimal | int | None = None,
+    confidence_high: str | Decimal | int | None = None,
     valid_from: datetime | None = None,
     valid_until: datetime | None = None,
     change_conditions: str = "",
@@ -375,9 +395,31 @@ def record_memory_item(
         )
 
     resolved_confidence = confidence_text(confidence) if confidence is not None else None
+    # The band's two bounds are the same declared type as the point, so they get the same validation and
+    # only a different label in a refusal — a caller told "confidence must be finite" when the value it
+    # passed was confidence_high would be fixing the wrong argument.
+    resolved_low = confidence_text(confidence_low, "confidence_low") if confidence_low is not None else None
+    resolved_high = (
+        confidence_text(confidence_high, "confidence_high") if confidence_high is not None else None
+    )
     resolved_from = _aware(valid_from, "valid_from") if valid_from is not None else None
     resolved_until = _aware(valid_until, "valid_until") if valid_until is not None else None
     resolved_expiry = _aware(expires_at, "expires_at") if expires_at is not None else None
+    if (
+        resolved_low is not None
+        and resolved_high is not None
+        and Decimal(resolved_high) <= Decimal(resolved_low)
+    ):
+        raise ValueError(
+            f"confidence_high ({resolved_high}) must exceed confidence_low ({resolved_low}): the pair "
+            "bounds the interval a confidence is asserted to lie within, and a band whose high end meets "
+            "or falls below its low end bounds nothing. At equality it is one number wearing two columns "
+            "— the point estimate docs/10 §3.1 calls a defect — so equality is refused on 8.5's "
+            "valid_until <= valid_from precedent, which refuses a zero-length interval for the same "
+            "reason. A band stated the other way round is a caller error and not a wider belief, so it is "
+            "refused rather than silently reordered, and reordering it here would hide which argument the "
+            "caller got wrong"
+        )
     if resolved_from is not None and resolved_until is not None and resolved_until <= resolved_from:
         raise ValueError(
             f"valid_until ({iso_utc(resolved_until)}) must follow valid_from ({iso_utc(resolved_from)}): "
@@ -466,6 +508,10 @@ def record_memory_item(
         "superseded_by": None,
         "cited_by": [],
         "confidence": resolved_confidence,
+        # The band rides in the event like every other value, so a replay reproduces the row it first
+        # wrote rather than dropping the two bounds — L-2, the same law the fourth clock went inside for.
+        "confidence_low": resolved_low,
+        "confidence_high": resolved_high,
         "valid_from": iso_utc(resolved_from) if resolved_from is not None else None,
         "valid_until": iso_utc(resolved_until) if resolved_until is not None else None,
         "change_conditions": change_conditions.strip(),
@@ -485,6 +531,8 @@ def record_memory_item(
         subject=str(event["subject"]),
         body=str(event["body"]),
         confidence=resolved_confidence,
+        confidence_low=resolved_low,
+        confidence_high=resolved_high,
         valid_from=event["valid_from"],
         valid_until=event["valid_until"],
         validity_open_ended=open_ended,

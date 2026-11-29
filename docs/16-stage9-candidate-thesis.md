@@ -652,3 +652,46 @@ stage beyond 11. **The next finding id stays F-31**, because a ruling that finds
 **Next:** two batches concurrently, per ruling 4 — **8.8**, the band as `confidence_low` +
 `confidence_high` with a migration and question §12.2's third question on its board, and **stage 10**,
 knowledge sufficiency, opening with the derivation §12.3 says it needs. One combined board.
+
+---
+
+## 13. 8.8 built — the band delivered, and §12.2's third question asked rather than decided
+
+§12.4 scheduled two batches. **8.8 is now built** and recorded in full in `docs/15` §15; this section closes the
+loop §12.2 and §12.4 opened and states what 8.8 did and did not settle, so a reader of *this* document does not
+have to open that one to know where F-24 stands. (Stage 10, the other batch ruling 4 scheduled, is **not** built
+and is not claimed here.)
+
+**What ruling 2 authorised, 8.8 built.** Migration `0009_memory_confidence_band` adds `confidence_low` and
+`confidence_high` to `memory_item` — two endpoints, the shape ruling 2 chose, both `NUMERIC(6,5)` in the target
+and `TEXT` + the mirrored numeric `CHECK` in SQLite, both **unbounded** (D-054, re-confirmed §12.2), with the
+**ordering enforced in the writer including equality** on 8.5's `valid_until <= valid_from` precedent. The
+Postgres target's header paragraph that called the band *the one thing deliberately absent* is rewritten, because
+it is absent no longer. `MIGRATIONS` 8 → 9, `memory_item` 15 → 17 columns, the gate **1,727 passed / 2 skipped**
+with real-Postgres parity green. **0008's checksum is unchanged**, so no applied migration was edited.
+
+**What §12.2 said 8.8 must ask, 8.8 asked and did not decide.** Ruling 2 settled the band's *shape* and, in
+§12.2's own words, *"choosing the shape is not choosing what happens to the existing column."* So 8.8 added the
+band **beside** `confidence` and left the point exactly as every prior migration and the writer left it — one
+independently written value, neither endpoint derived from it and it not derived from them, no containment rule
+coupling them, no provenance requirement on the band. That is the **reversible** posture: it changes no existing
+row's meaning and keeps all three of §12.2's readings open. The third question — redundant, midpoint
+(**irreversible**), or a third independent claim — is put to the owner as `docs/15` §15.6's question 2, with one
+marked recommendation: **(a) a third, independent claim**, on the reasoning D-057's own ruling 3 gave for F-28 —
+*no reader of `memory_item` exists yet, so choosing which of point or band it should trust would be choosing for
+it.* The midpoint is **not** recommended and **not** taken: it is the one reading §12.2 flags as impossible to
+reverse.
+
+**Findings after 8.8.** **F-24** moves from *ruled shape, not built* to *built*: the band it named exists. Whether
+that **closes** F-24, or closes it only on the band and leaves §12.2's third question open beside it (the way
+D-056 closed F-18's gap 2 on the column and not the TTL), is `docs/15` §15.6's question 1 — a finding's status is
+the owner's to set, not the batch's to assume, so **F-24 stays `OPEN` until that ruling**. **F-30 stays `OPEN`
+with no batch**: ruling 4 chose (a) and not (d), so 0009 does **not** carry `decision.uncertainty` and production
+takes two irreversible steps rather than one, exactly as §12.3 stated. **F-26, F-27 and F-28** are untouched by
+8.8. 8.8 invents **no new finding** — a batch that builds a ruled shape and asks a ruled question finds nothing —
+so the next finding id is unchanged at **F-48** (the fix-all batches D-061–D-063 advanced it from the F-31 §12.4
+named when D-057 was written).
+
+**Next.** The third question (§15.6 question 2) and F-24's status (§15.6 question 1) go to the owner. **Stage 10**
+— knowledge sufficiency, F-18's gap 4 and two of the nine `DOSSIER_VIEW_GAPS` — remains the other batch ruling 4
+scheduled, still unbuilt, still opening with the derivation §12.3 says it needs.

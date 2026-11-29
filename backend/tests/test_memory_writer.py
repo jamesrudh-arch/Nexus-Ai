@@ -925,6 +925,184 @@ class TestAnExpiryIsAFourthClockAndNotACorrection:
         assert "expires_at" in intent and "def is_expired" in intent
 
 
+class TestAConfidenceBandIsTwoEndpointsBesideThePoint:
+    """Stage 8.8: ``confidence_low`` + ``confidence_high``, the band F-24 asked for and ruling 2 shaped.
+
+    ``docs/10`` §3.1 asks for confidence "as a band" and calls a bare point estimate "a defect"; ruling 2
+    settled the band as two endpoints rather than a width, because a width is a magnitude and would inherit
+    ``NUMERIC(6,5)``'s one-digit-before-the-point ceiling (§10.2). The assertions here are of three kinds.
+    That the two endpoints are stored faithfully, ride in the audited event, and survive a replay. That the
+    writer refuses **less and more** than a naive reading would expect: a bound is validated exactly as the
+    point is and the refusal names *which* bound, the ordering is refused including equality on 8.5's
+    ``valid_until <= valid_from`` precedent, and yet a band needs no provenance of its own. And — the part
+    §12.2 says 8.8 must ask rather than decide — that the point and the band are written **independently**:
+    neither is derived from the other, so what ``confidence`` becomes beside the band stays an open question
+    for the owner rather than a fact this writer quietly settled.
+    """
+
+    def test_a_band_is_stored_beside_the_point_and_neither_is_derived_from_the_other(
+        self, tmp_path: Path
+    ) -> None:
+        """The point is ``0.9`` and the band is ``0.3 … 1.1``, whose midpoint is ``0.7`` — not the point.
+
+        Chosen so the three numbers disagree on purpose. If the writer derived the point from the band (the
+        midpoint reading §12.2 calls irreversible) the stored ``confidence`` would be ``0.7``; if it derived
+        the band from the point the endpoints would be symmetric about ``0.9``. Neither happens: all three are
+        stored exactly as given, which is the reversible posture that leaves the third question open.
+        """
+        audit, store = _durable(tmp_path)
+        receipt = _record(audit, store, confidence="0.9", confidence_low="0.3", confidence_high="1.1")
+        row = store.get_memory_item(receipt.memory_id)
+        assert row is not None
+        assert row["confidence"] == "0.9", "the point is what the caller gave, not the band's midpoint 0.7"
+        assert row["confidence_low"] == "0.3"
+        assert row["confidence_high"] == "1.1"
+        assert (receipt.confidence, receipt.confidence_low, receipt.confidence_high) == ("0.9", "0.3", "1.1")
+        as_dict = receipt.to_dict()
+        assert as_dict["confidence_low"] == "0.3" and as_dict["confidence_high"] == "1.1"
+        store.close()
+
+    def test_a_band_can_be_stated_without_a_point(self, tmp_path: Path) -> None:
+        """The two endpoints are columns of their own, not a qualification of ``confidence``.
+
+        A band with no point is legitimate: ``confidence`` stays ``NULL`` and the interval is stored. Making
+        the band require the point — or the point require the band — would be to decide §12.2's third question
+        in the writer, and ruling 2 settled the band's *shape*, not its relationship to the existing column.
+        """
+        audit, store = _durable(tmp_path)
+        receipt = _record(audit, store, confidence=None, confidence_low="0.3", confidence_high="1.1")
+        row = store.get_memory_item(receipt.memory_id)
+        assert row is not None
+        assert row["confidence"] is None
+        assert (row["confidence_low"], row["confidence_high"]) == ("0.3", "1.1")
+        store.close()
+
+    def test_a_band_needs_no_provenance_of_its_own(self, tmp_path: Path) -> None:
+        """A body and two endpoints, with no point, no interval, no conditions and no evidence, is accepted.
+
+        The writer refuses a *point* estimate without its interval, conditions and provenance, because §3.1
+        calls that a defect. It does not yet refuse a *band* without them, and that is deliberate: whether the
+        band is the primary claim (and so inherits the point's qualifiers) or a qualification of the point is
+        exactly §12.2's third question. Adding a provenance rule for the band now would answer it silently, so
+        the band is purely additive — format and ordering and nothing more — until the owner rules.
+        """
+        audit, store = _durable(tmp_path)
+        receipt = record_memory_item(
+            audit=audit, store=store, body=BODY, confidence_low="0.3", confidence_high="1.1"
+        )
+        row = store.get_memory_item(receipt.memory_id)
+        assert row is not None
+        assert (row["confidence_low"], row["confidence_high"]) == ("0.3", "1.1")
+        assert row["confidence"] is None and row["change_conditions"] == ""
+        store.close()
+
+    def test_an_unstated_band_is_null_on_both_ends(self, tmp_path: Path) -> None:
+        """``NULL`` means "no bound was stated", which is not "the band is the whole axis"."""
+        audit, store = _durable(tmp_path)
+        receipt = _record(audit, store)  # the base belief carries a point and no band
+        row = store.get_memory_item(receipt.memory_id)
+        assert row is not None
+        assert row["confidence_low"] is None and row["confidence_high"] is None
+        assert receipt.confidence_low is None and receipt.confidence_high is None
+        store.close()
+
+    def test_one_end_of_a_band_can_be_stated_alone(self, tmp_path: Path) -> None:
+        """A half-stated band has no ordering to check, so neither one-sided form is refused.
+
+        ``confidence_high <= confidence_low`` relates two values, and with only one of them present there
+        is nothing to compare, and refusing a half-band would invent a rule that both ends are mandatory which
+        no ruling made — the columns are nullable, on 8.5's reasoning that not every item is a belief.
+        """
+        audit, store = _durable(tmp_path)
+        low_only = _record(audit, store, confidence_low="0.4", confidence_high=None)
+        high_only = _record(audit, store, confidence_low=None, confidence_high="1.1")
+        assert store.get_memory_item(low_only.memory_id)["confidence_high"] is None
+        assert store.get_memory_item(high_only.memory_id)["confidence_low"] is None
+        store.close()
+
+    def test_a_band_whose_high_end_meets_its_low_end_is_refused(self, tmp_path: Path) -> None:
+        """Equality is refused, not only an inversion — a zero-width band is the point estimate wearing two
+        columns, which §3.1 calls a defect, on 8.5's ``valid_until <= valid_from`` precedent that refuses a
+        zero-length interval for the same reason. §12.2 settled this rather than leaving it to the batch."""
+        audit, store = _durable(tmp_path)
+        with pytest.raises(ValueError, match="must exceed"):
+            _record(audit, store, confidence_low="0.5", confidence_high="0.5")
+        store.close()
+
+    def test_a_band_stated_the_other_way_round_is_refused(self, tmp_path: Path) -> None:
+        """An inverted band is a caller error, not a wider belief, so it is refused rather than reordered."""
+        audit, store = _durable(tmp_path)
+        with pytest.raises(ValueError, match="must exceed"):
+            _record(audit, store, confidence_low="0.8", confidence_high="0.3")
+        store.close()
+
+    def test_the_ordering_refusal_names_both_values_so_the_caller_knows_what_to_fix(
+        self, tmp_path: Path
+    ) -> None:
+        """A refusal that says only "invalid band" leaves the caller guessing which argument was wrong."""
+        audit, store = _durable(tmp_path)
+        with pytest.raises(ValueError) as excinfo:
+            _record(audit, store, confidence_low="0.8", confidence_high="0.3")
+        message = str(excinfo.value)
+        assert "confidence_high" in message and "confidence_low" in message
+        assert "0.3" in message and "0.8" in message, "both values are quoted, not only both names"
+        store.close()
+
+    @pytest.mark.parametrize("bound", ["confidence_low", "confidence_high"])
+    @pytest.mark.parametrize("value", ["abc", "10", "0.123456", "NaN"])
+    def test_a_bound_is_validated_like_the_point_and_the_refusal_names_which_bound(
+        self, tmp_path: Path, bound: str, value: str
+    ) -> None:
+        """The three confidence-axis values are one declared type, so they get one validation — and a refusal
+        that names ``confidence_low`` rather than a generic "confidence" tells the caller which argument to
+        fix, the reason :func:`confidence_text` takes a ``name`` and :func:`_aware` always did."""
+        audit, store = _durable(tmp_path)
+        other = "confidence_high" if bound == "confidence_low" else "confidence_low"
+        with pytest.raises(ValueError) as excinfo:
+            _record(audit, store, **{bound: value, other: "0.5"})
+        assert bound in str(excinfo.value)
+        store.close()
+
+    @pytest.mark.parametrize("low,high", [("-9.9", "9.99999"), ("-0.4", "0.2"), ("0", "0.00001")])
+    def test_the_bounds_are_unbounded_like_the_point(self, tmp_path: Path, low: str, high: str) -> None:
+        """D-054 ruled confidence unbounded and §12.2 re-confirmed it for the band rather than re-asking: no
+        ``0..1`` rule, only ``NUMERIC(6,5)``'s magnitude ceiling and scale. A negative bound and one at the
+        ceiling both store, exactly as they do for the point."""
+        audit, store = _durable(tmp_path)
+        receipt = _record(audit, store, confidence_low=low, confidence_high=high)
+        row = store.get_memory_item(receipt.memory_id)
+        assert row is not None
+        assert (row["confidence_low"], row["confidence_high"]) == (low, high)
+        store.close()
+
+    def test_the_band_rides_in_the_event_so_a_replay_reproduces_it(self, tmp_path: Path) -> None:
+        """L-2's payoff for the band: two values that lived outside the audited event would be dropped by a
+        replay, and a belief rebuilt from the chain without its band would be a narrower claim than the one
+        written. The whole row — point and both endpoints — comes back byte-identically."""
+        audit, store = _durable(tmp_path)
+        ids = _evidence(audit, store)
+        receipt = _record(
+            audit, store, evidence_ids=ids, confidence="0.9", confidence_low="0.3", confidence_high="1.1"
+        )
+        original = store.get_memory_item(receipt.memory_id)
+        assert original is not None
+
+        conn = _connect(tmp_path)
+        conn.execute("DELETE FROM memory_item")
+        conn.execute("DELETE FROM op_projection")
+        conn.close()
+        assert store.counts()["memory_item"] == 0
+
+        time.sleep(1.05)
+        assert receipt.audit_ref in reproject_missing(audit=audit, store=store)
+        replayed = store.get_memory_item(receipt.memory_id)
+        assert replayed is not None
+        assert replayed["confidence_low"] == original["confidence_low"], "the low endpoint survives a replay"
+        assert replayed["confidence_high"] == original["confidence_high"], "the high endpoint survives too"
+        assert replayed["confidence"] == original["confidence"], "and the point beside them is unchanged"
+        store.close()
+
+
 class TestWhatThisWriterDoesNotDo:
     def test_nothing_in_src_calls_it_yet(self) -> None:
         """The same limitation Stage 8.2 recorded for ``record_evidence`` and 8.3 for ``open_dossier``,
@@ -981,21 +1159,25 @@ class TestWhatThisWriterDoesNotDo:
         }, returned
         assert not any("expir" in key for key in returned)
 
-    def test_no_band_was_invented_and_that_is_f_24(self) -> None:
-        """``docs/10`` §3.1 asks for confidence "as a band" and D-035 approved "beliefs as bands". A band is
-        an interval on the confidence axis; the three columns this batch adds are on the time axis, so a
-        belief still carries exactly one number. Recorded as F-24 rather than fixed, because two more
-        columns are not this batch's ruling."""
+    def test_the_band_is_the_two_endpoints_ruling_2_chose_and_no_other_shape(self) -> None:
+        """Re-aimed by Stage 8.8, not deleted. This used to assert no band was invented and that the
+        omission *was* F-24; D-057's ruling 2 then authorised the band and settled its shape as two
+        endpoints, so what is still true — and what this test is now about — is that the band is exactly
+        ``confidence_low`` and ``confidence_high`` and not one of the shapes ruling 2 rejected. A single
+        ``confidence_width`` needed a second ruling about half- versus full-width and inherits the
+        magnitude ceiling (§10.2); a ``confidence_min``/``confidence_max`` pair or one ``confidence_band``
+        column is the same band under a name nobody ruled. Pinning the two endpoint names, and the absence
+        of every other spelling, is what stops a later batch widening the band silently. ``confidence`` is
+        still a parameter and still a receipt field — the band was added *beside* it, and what it becomes
+        is §12.2's third question, on the board and not settled here, so this test asserts the point
+        survives and does not assert anything about its fate."""
+        rejected = ("width", "min", "max", "band", "interval", "sigma", "std", "err", "margin")
         parameters = set(inspect.signature(record_memory_item).parameters)
-        assert "confidence" in parameters
-        assert not {
-            name
-            for name in parameters
-            if any(part in name for part in ("band", "low", "high", "min", "max", "interval"))
-        }, parameters
+        assert {"confidence", "confidence_low", "confidence_high"} <= parameters
+        assert not {name for name in parameters if any(part in name for part in rejected)}, parameters
         receipt_fields = {item.name for item in fields(MemoryReceipt)}
-        assert "confidence" in receipt_fields
-        assert not {name for name in receipt_fields if "band" in name or "confidence_" in name}
+        assert {"confidence", "confidence_low", "confidence_high"} <= receipt_fields
+        assert not {name for name in receipt_fields if any(part in name for part in rejected)}, receipt_fields
 
     def test_confidence_is_an_input_to_no_gate(self) -> None:
         """``docs/12`` §1.3's law (A-02+A-08): no gate can be satisfied by a confidence value. The writer
@@ -1013,9 +1195,13 @@ class TestWhatThisWriterDoesNotDo:
         """A writer that quietly grew the schema would make the ruling's scope unreadable from the tree.
 
         Re-aimed by Stage 8.7 from "the columns this batch added are the only ones it added", which named
-        8.5's four: the set is now fifteen because ``0006_memory_expiry`` added ``expires_at``. The purpose
-        is unchanged and is the reason this is an equality rather than a subset — a column that arrives
-        without a ruling behind it turns this test red, and so does one that disappears."""
+        8.5's four, and widened again by Stage 8.8: the set is now seventeen because ``0006_memory_expiry``
+        added ``expires_at`` and ``0009_memory_confidence_band`` added F-24's two endpoints,
+        ``confidence_low`` and ``confidence_high``. The purpose is unchanged and is the reason this is an
+        equality rather than a subset — a column that arrives without a ruling behind it turns this test red,
+        and so does one that disappears. The band's two columns are ruled by D-057's ruling 2; what the
+        existing ``confidence`` column becomes beside them is §12.2's third question, on the board and not
+        decided here, so ``confidence`` is still in the set and still means what it always has."""
         audit, store = _durable(tmp_path)
         columns = {row[1] for row in _connect(tmp_path).execute("PRAGMA table_info(memory_item)")}
         assert columns == {
@@ -1028,6 +1214,8 @@ class TestWhatThisWriterDoesNotDo:
             "superseded_by",
             "cited_by",
             "confidence",
+            "confidence_low",
+            "confidence_high",
             "payload",
             "audit_ref",
             "valid_from",
@@ -1035,7 +1223,7 @@ class TestWhatThisWriterDoesNotDo:
             "change_conditions",
             "expires_at",
         }
-        assert len(columns) == 15, sorted(columns)
+        assert len(columns) == 17, sorted(columns)
         store.close()
 
     def test_kind_and_scope_are_free_text_because_no_vocabulary_is_declared(self, tmp_path: Path) -> None:

@@ -597,6 +597,11 @@ class TestValueParity:
             "created_at": "2026-11-28T09:00:00.000Z",
             "cited_by": ["EV-1", "EV-2"],
             "confidence": "0.75",
+            # 8.8's band rides along so the parity proof covers the two new NUMERIC(6,5) columns and not
+            # only the point: SQLite stores the exact TEXT and PostgreSQL pads to scale then recovers the
+            # shortest form, so a divergence in either direction would make the two rows disagree here.
+            "confidence_low": "0.6",
+            "confidence_high": "0.9",
             "payload": {"window": "3d", "samples": 9},
         }
         sqlite_store = SqliteOperationalStore(tmp_path / "memory.db")
@@ -743,9 +748,11 @@ class TestKnownDivergences:
 
         PostgreSQL declares ``quantity > 0`` on ``fills`` and ``trade_intent`` where SQLite declares
         neither, so a zero quantity is refused after promotion and accepted before it. SQLite declares
-        a ``confidence`` CHECK on ``memory_item`` — the leaky one 0004 added, which admits
-        ``'0.5abc'`` — and the target declares none, so that column is *less* constrained after
-        promotion. Neither direction is visible from either DDL alone.
+        a numeric CHECK on ``memory_item``'s confidence axis — the leaky one 0004 added on
+        ``confidence``, which admits ``'0.5abc'``, and that 8.8 mirrored on ``confidence_low`` and
+        ``confidence_high`` — while the target declares none on any of the three, because ``NUMERIC(6,5)``
+        is its own numeric guard. So those columns are *differently* constrained after promotion, not
+        identically, and neither direction is visible from either DDL alone.
         """
         checks: dict[str, set[str]] = {}
         for table, definition in conn.execute(
@@ -756,7 +763,10 @@ class TestKnownDivergences:
         assert any("quantity" in c for c in checks.get("fills", set()))
         assert any("quantity" in c for c in checks.get("trade_intent", set()))
         assert "memory_item" not in checks, (
-            "the target grew a confidence CHECK, which is 8.8's decision to make and not this file's"
+            "the target grew a CHECK on memory_item's confidence axis. 8.8 settled this rather than leaving "
+            "it open: the band mirrors confidence, so SQLite guards numeric-ness with a CHECK and the target "
+            "with the NUMERIC(6,5) type, the target declares no CHECK, and the divergence stays the one 0004 "
+            "recorded instead of becoming a new one"
         )
 
     def test_an_upsert_preserves_the_surrogate_where_sqlite_churns_rowid(self, dsn: str) -> None:

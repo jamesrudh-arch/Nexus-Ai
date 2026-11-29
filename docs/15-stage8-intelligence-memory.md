@@ -3835,3 +3835,152 @@ this repository names stages 12 to 23**, so none is invented here.
 **Next.** Two batches concurrently, on one combined board, per ruling 4: **8.8 = F-24's confidence band**,
 with the band's *shape* put as a question rather than assumed; and **Stage 9's first deliverable = F-26's
 seam**, settled before any Stage 9 writer is written. The next finding id is **F-28**.
+
+---
+
+## 15. Stage 8.8 delivered (D-057's ruling 2): the confidence band — two endpoints beside the point, and the third question asked
+
+### 15.0 What was ruled, and what this batch therefore did not do
+
+§14.10 left 8.8's *shape* unruled and put it as a question; **D-057's ruling 2** (`docs/16` §12) answered it.
+The band is **(a) two columns, `confidence_low` + `confidence_high`**, on §10.2's measurement that two
+endpoints are strictly more expressive than a width under `NUMERIC(6,5)` — a width is a magnitude and inherits
+the one-digit-before-the-point ceiling, so `-9.9 … 9.9` is two endpoints and not a width of `19.8`. Ruling 2
+also re-confirmed, rather than re-asked, the two things D-054 and Stage 8.5 had already settled: **both bounds
+stay unbounded** (no `0..1` rule, only the target's magnitude ceiling and scale) and **the ordering is
+enforced**, `confidence_high` at or below `confidence_low` refused *including equality*, on 8.5's
+`valid_until <= valid_from` precedent. It carries migration `0009`.
+
+Ruling 2 settled the band's shape and **one thing only beside it**: §12.2 is explicit that choosing the shape
+is *not* choosing what happens to the existing `confidence` column, so 8.8 **must ask** that third question
+rather than decide it. Everything below is inside that scope, and the things outside it are listed rather than
+left to be inferred:
+
+| Not done | Why it is not done |
+|---|---|
+| No decision about what `confidence` **becomes** | §12.2's third question, and the one thing 8.8 is forbidden to settle silently. The band is added *beside* the point and the point is left exactly as every prior migration and the writer left it — one independently written value — so no existing row's meaning changes. That is the reversible posture; the question is §15.6's decision request |
+| No **midpoint** derived from the two endpoints | The irreversible reading §12.2 names: it would change every existing row's `confidence` to a value derived from columns that did not exist when the row was written, and a derived value stored beside its inputs can disagree with them. Not taken, and not takeable by a batch — only by a ruling |
+| No **containment** rule (point must lie within the band) | Coupling the point to the band *is* the third question. Enforcing containment would decide that the band qualifies the point, which is reading 1 or 3 and not a fact the schema may assert while the question is open |
+| No **provenance** requirement on the band | The writer refuses a *point* without interval + conditions + evidence, because §3.1 calls that a defect. Whether the *band* is the primary claim (and so inherits those qualifiers) or a qualification of the point is, again, the third question. So the band is purely additive — format and ordering and nothing more — and `test_a_band_needs_no_provenance_of_its_own` pins that |
+| No `decision.uncertainty` column (F-30) | D-057's ruling 4 chose (a) and **not** (d), so the band's migration does **not** carry F-30's column and production takes two irreversible steps rather than one. **F-30 stays `OPEN` with no batch**; §15 does not build it |
+| No width / min-max / single band column | The shapes ruling 2 rejected. `test_it_adds_exactly_the_two_endpoints_the_ruling_named` and `test_the_band_is_the_two_endpoints_ruling_2_chose_and_no_other_shape` pin their absence so a later batch cannot widen the band silently |
+| No ordering `CHECK` in the schema | The ordering is the writer's to refuse, on 8.5's precedent: a relationship between two columns is refused in `intelligence/memory.py` so a caller is told *which two values* disagreed rather than handed a constraint violation with nothing named in it. `test_the_ordering_is_the_writers_rule_and_not_a_cross_column_check` proves the schema *permits* an inverted band |
+| No route, no view | Unchanged from 8.5–8.7: no route serves a `memory_item`, declined three times and not offered here. The band is recordable and not readable over HTTP, like every other `memory_item` column |
+
+### 15.1 The migration: two statements, and the CHECK that mirrors `confidence`
+
+`0009_memory_confidence_band`, appended to `MIGRATIONS` (8 → **9**), with `requires="memory_item"`, checksum
+`edcc27d792c5e9c2baa3953cb7b2e31bd743a9662c688c4dd62aea23484b7de3`, **statements = 2** — honest, because the
+comment prose carries no semicolons, on the F-27 discipline 0008 follows rather than the inflated tally D-056
+declined to fix. **0008's checksum is unchanged**, which is the measurement that says no applied migration was
+edited; `test_no_applied_migration_was_edited` pins all nine.
+
+```
+ALTER TABLE memory_item ADD COLUMN confidence_low TEXT
+    CHECK (confidence_low IS NULL OR CAST(confidence_low AS REAL) <> 0.0
+           OR confidence_low IN ('0', '0.0', '0.00', '0.000', '0.0000', '0.00000'));
+ALTER TABLE memory_item ADD COLUMN confidence_high TEXT
+    CHECK (confidence_high IS NULL OR CAST(confidence_high AS REAL) <> 0.0
+           OR confidence_high IN ('0', '0.0', '0.00', '0.000', '0.0000', '0.00000'));
+```
+
+`memory_item` 15 → **17** columns. Each bound is **nullable, no default, no index** — on the precedent of the
+columns 0005 and 0006 added: `NULL` means "no bound was stated", which is not "the band is the whole axis", and
+an index with no reader behind it is machinery nobody reads. Each carries **the same numeric `CHECK` 0004 put
+on `confidence`**, character for character with the column name substituted, and for the same fidelity reason:
+the portable target declares `NUMERIC(6,5)` and this schema stores every numeric as `TEXT` so a Decimal survives
+as its exact string, so the `CHECK` is what makes the `TEXT` column numeric the way the target's type does. It is
+*leaky* exactly as `confidence`'s is — `CAST('0.5abc' AS REAL)` is `0.5`, so the `CHECK` admits it — and the
+writer is the real validator. The numeric-`TEXT` count this schema re-derives in prose goes **26 → 28**.
+
+**The Postgres target.** `backend/migrations/` stays at **three** files. `0002_memory.sql` declares
+`confidence_low NUMERIC(6, 5)` and `confidence_high NUMERIC(6, 5)` **inline** in `memory_item` and declares **no
+`CHECK`** on them — `NUMERIC(6,5)` is its own numeric guard — so the target's `memory_item` reaches **17**
+columns and `test_the_two_schemas_do_not_declare_the_same_checks` still finds no `CHECK` on it. Its header
+paragraph that said the band is the *one thing deliberately absent* is rewritten, because D-057 ruled it and it
+is absent no longer. Inline and not a new `0009_memory.sql`, on 8.7's reasoning: `parse_postgres` reads
+`CREATE TABLE` only, so an `ALTER` in the target would be invisible to the fidelity gate while still shipping to
+a PostgreSQL deploy. `test_the_target_declares_the_two_endpoints_inline_and_not_as_alterations` pins it.
+
+### 15.2 The writer: two endpoints, validated like the point, ordered, and independent of it
+
+`record_memory_item` grows two parameters to **17**; `MemoryReceipt` grows two fields to **19** (carried in
+`to_dict`); `raise ValueError` goes 17 → **18** (the ordering refusal). `confidence_text` grows a `name`
+argument defaulting to `"confidence"` — the same seam `_aware` has always had — so a refusal names *which* of the
+three confidence-axis values disagreed rather than saying "confidence" when the caller passed `confidence_high`.
+The rule is one rule over all three: they are one declared type, so they get one validation. Existing callers
+(`thesis.py`, every test) keep the default and are unchanged.
+
+What the writer refuses, and what it deliberately permits:
+
+- **Refused:** `confidence_high <= confidence_low`, *including equality*. A band whose two ends meet is one
+  number wearing two columns — the point estimate §3.1 calls a defect — so equality is refused on 8.5's
+  zero-length-interval precedent, and the message quotes **both** values so the caller knows which argument to
+  fix. An inverted band is a caller error, not a wider belief, so it is refused rather than silently reordered.
+- **Refused:** a bound that is not a number, a float, a bool, non-finite, beyond the target's scale
+  (`> 5` decimals) or magnitude (`> 1` digit before the point) — each by `confidence_text`, naming the bound.
+- **Permitted:** a band with **no point** (`confidence` stays `NULL`), a point with **no band**, **one** endpoint
+  alone (a half-band has no ordering to check), and bounds anywhere on the unbounded axis (`-9.9` and `9.99999`
+  both store). None of these is a missing validation; each is the third question left open.
+- **The band rides in the audited event** (L-2), so a replay after `DELETE FROM memory_item` + `op_projection`
+  reproduces the point *and* both endpoints byte-identically. `validity_of` is **unchanged** at five keys: a band
+  is on the confidence axis, not the validity interval, and folding it in would hand every reader a collapsed
+  pair — the same reason 8.7 kept `expires_at` out.
+
+### 15.3 Four guards re-aimed, not deleted — the honesty this batch is measured on
+
+A green test that contradicts the new behaviour is the overclaim this repository refuses, so each guard that
+8.8's band turned false was **re-aimed at what is still true** rather than deleted or left green under a stale
+name:
+
+| Guard | Was | Re-aimed to | Why that is honest |
+|---|---|---|---|
+| `test_schema_fidelity` 0005 band-absent | the **live table** has no `confidence_low`/`_high` | **0005's statements** add no band column | The subject is 0005's scope, not the table; 0009 owns the band now. Same re-aim 8.7 gave the `expires_at` assertion |
+| `test_memory_writer` `test_no_band_was_invented_and_that_is_f_24` | no band parameter exists; the omission *is* F-24 | `test_the_band_is_the_two_endpoints_ruling_2_chose_and_no_other_shape`: the band is exactly the two endpoints and no rejected shape | F-24's band is built, so "no band" is false; what is still true is that the band is the *ruled* shape and not a width or min/max |
+| `TestMigration0006` applied-window | last **three** = `[0006, 0007, 0008]` | last **four** = `[0006, 0007, 0008, 0009]` | 0006 fell out of the last three; widened so its forward-only position is still shown, not re-aimed away from 0006 |
+| `test_postgres_store` CHECK-divergence message | *"the target grew a confidence CHECK, which is **8.8's decision to make**"* | 8.8 **decided**: mirror `confidence` — SQLite guards with a `CHECK`, the target with the `NUMERIC(6,5)` type | The assertion (`memory_item` has no target `CHECK`) stays true; only the stale "8.8's decision to make" message is updated, because 8.8 made it |
+
+### 15.4 The gate
+
+**1,727 passed / 2 skipped / 0 failed**, up **28** from F-47's 1,699 — `TestMigration0009` (8) in
+`test_schema_fidelity.py` and `TestAConfidenceBandIsTwoEndpointsBesideThePoint` (the band class, parametrised
+over both bounds and four junk values and three unbounded pairs) in `test_memory_writer.py`. The two skips are
+the inherited, named ones (`test_live_endpoints.py:86`, `test_archive_bars.py:117`); a skip is not a pass.
+`mypy` strict clean on **75** source files, `ruff check src tests` clean, `ruff format --check` unchanged on
+**110** files. **Real-Postgres parity ran green, not skipped** — `pgserver` booted an embedded PostgreSQL, so
+`test_the_same_memory_item_reads_back_equal_from_both_drivers` proved a band of `0.6 … 0.9` reads back equal from
+SQLite `TEXT` and PostgreSQL `NUMERIC(6,5)` padded-then-recovered, and `test_the_two_schemas_do_not_declare_the_
+same_checks` confirmed the target still declares no `CHECK` on `memory_item`.
+
+### 15.5 Limitations of this batch
+
+1. **F-24 is not closed by this batch, and its status word is not the batch's to set.** The band F-24 named is
+   built, but whether that *closes* F-24 or closes it only on the columns — leaving §12.2's third question open
+   beside it, the way D-056 closed F-18's gap 2 on the column and not the TTL — is §15.6's question 1. A
+   finding's status is the owner's to set.
+2. **Three confidence-axis numbers now coexist with no priority rule.** `confidence`, `confidence_low` and
+   `confidence_high` are all writable and none is derived from the others, so a reader that eventually serves a
+   `memory_item` must decide which to trust. That is deliberate (the third question) and not an oversight, but it
+   is a limitation for whoever builds the view — and no reader exists yet (limitation 3).
+3. **The band is recordable and not readable over HTTP.** No route serves a `memory_item`, unchanged from
+   8.5–8.7 and declined again here.
+4. **The CHECK is leaky and the target has none.** SQLite's band `CHECK` admits `'0.5abc'` (it casts to `0.5`);
+   the writer refuses it, but a raw `INSERT` bypassing the writer would not be. The Postgres target relies on
+   `NUMERIC(6,5)` and declares no `CHECK`, so the two schemas guard numeric-ness by different mechanisms — the
+   divergence `test_the_two_schemas_do_not_declare_the_same_checks` pins rather than papers over.
+5. **F-30 stays `OPEN` with no batch** (D-057 ruling 4 chose (a) not (d)), **F-27** stays `OPEN` with its
+   inflated counts pinned, and **F-26/F-28** are untouched. §15.4's eight inherited limitations from §14.8 all
+   still stand.
+
+### 15.6 Decision requested
+
+Two questions. Each has **exactly one** marked recommendation, and §15.5's limitations are published beside them
+rather than offered as arguments for any of them.
+
+| # | Question | Options |
+|---|---|---|
+| 1 | Is Stage 8.8 approved, and is F-24 closed? | **(a) `Recommend`** — approve 8.8 as delivered, and close F-24 **on the band and not on the third question**, with limitation 2 published beside the closure. That is D-056's ruling 1 distinction for F-18's gap 2 (close on the defect the finding named, leave the limitation visible) applied a **fourth** time. F-24's defect was *one number where §3.1 asks for a band*, and the band now exists &nbsp;·&nbsp; (b) approve but leave F-24 `OPEN` until the third question is ruled — stricter, and it would keep F-24 open on a question that is about `confidence`, not about the band F-24 named &nbsp;·&nbsp; (c) request changes |
+| 2 | **§12.2's third question** — what becomes of `confidence` now that a band sits beside it? | **(a) `Recommend`** — **a third, independent claim**: `confidence` stays the point estimate it has always been, written on its own terms, and *no reader exists yet to decide which of point or band to trust*. This is the reversible posture the batch already ships, and it is D-057's ruling 3 for F-28 re-applied — *"let the writer that eventually reads decisions decide which is the record; a reader does not exist yet, and choosing now would be choosing for it."* Defer the redundancy call to the reader &nbsp;·&nbsp; (b) **redundant** — stop writing `confidence`, leave it nullable and inert: reversible, but it creates the dead column F-27 and §14.8 limitation 1 both warn a reader cannot distinguish from a dropped one, and it pre-judges the band as the primary claim &nbsp;·&nbsp; (c) **the midpoint** — derive `confidence` from the two endpoints on write: **irreversible**, changes every existing row's meaning, and stores a derived value beside its inputs that can disagree with them; §12.2 flags it as the one reading that cannot be taken back &nbsp;·&nbsp; (d) something else |
+
+Whatever is ruled, **two things do not change without a ruling of their own**: no `decision.uncertainty` column
+(F-30, D-057 ruling 4), and no wiring of `memory_item` to a route, declined four times and not offered here.
