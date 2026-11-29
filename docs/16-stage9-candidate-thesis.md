@@ -468,7 +468,8 @@ might assume:
 | **F-29** | `CLOSED` — **new** | **9.1** | `get_decision` was the one single-row getter the protocol never declared; declared here, 36 → 37 (§2.5) |
 | **F-30** | `OPEN` — **new** | none | `decision` has no `uncertainty` and no `payload` column, so the stage map's ask cannot be stored (§5) |
 | F-18 | `NARROWED` | none | gaps 1–3 closed; gap 4 (the sufficiency meter) alone open, stage 10 |
-| F-22 / `O-014`, F-17, F-19 | `OPEN` | none | unchanged |
+| F-22 / `O-014`, F-17 | `OPEN` | none | unchanged |
+| **F-19** | `CLOSED` | **fix-all (D-062)** | the F-1…F-7 collision between `docs/13` and `docs/14` is immutable; a disambiguation index in `docs/00` now resolves any bare id — residue: the ids themselves are unchanged and still ambiguous as written |
 
 The next finding id is **F-31**.
 

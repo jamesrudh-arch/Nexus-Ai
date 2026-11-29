@@ -262,6 +262,17 @@ Recorded rather than rewritten: renumbering two approved stages would falsify th
 document continues from **F-15**, which creates no new collision, and the historical ambiguity is stated
 here so a reader who meets a bare "F-4" knows to ask which stage.
 
+**Disposition (fix-all batch, 2026-11-28, D-062): `CLOSED` by ruling, with the residue named — annotated,
+not rewritten.** The actionable half of this finding was never the collision, which is historical and
+immutable, but the words *and nothing says so*. Something now says so canonically: `docs/00` carries a
+**Finding-id disambiguation index** that maps each ambiguous bare id **F-1…F-7** to its Stage 6 (`docs/13`)
+and Stage 7 (`docs/14`) meaning, and records that **F-8…F-14** are `docs/14`-only while **F-15 onward** is
+global and unambiguous (the owner ruled *continue global numbering*, §9 question 4). The residue, accepted
+and permanent: the bare ids in `docs/13`, `docs/14` and `docs/07`'s register are unchanged and remain
+ambiguous *as written*; the index is the resolution and must be consulted for any bare id in F-1…F-7. This
+closes F-19 the way D-061 closed F-46 — by ruling, no code changed, the residue published beside the
+closure rather than retired by it.
+
 ---
 
 ## 4. The design obligations Stage 8 must honour
