@@ -3984,3 +3984,32 @@ rather than offered as arguments for any of them.
 
 Whatever is ruled, **two things do not change without a ruling of their own**: no `decision.uncertainty` column
 (F-30, D-057 ruling 4), and no wiring of `memory_item` to a route, declined four times and not offered here.
+
+### 15.7 D-064 — the two rulings
+
+Both questions in §15.6 were answered at their marked recommendation — Q1 **Yes** (approve 8.8, close F-24 on the
+band), Q2 **(a)** (a third, independent claim) — and are recorded as **D-064**. §15.6 is left as it was put; this
+section is the ruling. **No code changed** — `git diff ffb5d1a HEAD -- backend/` is empty, because Q2's ruling
+(a) *is* the posture the batch already shipped (the point written independently, the midpoint refused by **T7**)
+— and the gate re-ran anyway, because this section quotes what it produces: **1,727 passed / 2 skipped / 0
+failed**, `ruff check src tests` clean, `ruff format --check` unchanged on **110** files, mypy strict clean on
+**75**.
+
+| # | Question as put | Ruled | What it changes |
+|---|---|---|---|
+| 1 | Is Stage 8.8 approved, and is F-24 closed? | **Approved, recorded as D-064**, and **F-24 `CLOSED`** — on the **band**, *not* on §12.2's third question | The 8.8 row in `docs/07` becomes `REVIEWED — APPROVED 2026-11-28 (D-064)`. F-24's defect was *one confidence number where §3.1 asks for a band*, and the band now exists, so the finding is remedied. §15.5's **limitation 2 stands as published beside the closure** rather than being retired by it: three confidence-axis numbers coexist with no priority rule, and which of point or band a reader trusts is deferred to the reader by ruling 2 rather than settled here. That is D-053's ruling 1 distinction for `O-012`, re-drawn by D-055 for F-25 and D-056 for F-18's gap 2, applied a **fourth** time. F-24 is **not** an `O-` row, on D-054's reasoning re-applied since: closing a finding is not opening an obligation row, so `docs/00` still ends at `O-014` |
+| 2 | §12.2's third question — what becomes of `confidence` now that a band sits beside it? | **(a) — a third, independent claim** | `confidence` **stays the point estimate it has always been**, written on its own terms, neither derived from the band nor the band from it. This is the reversible posture §15.2 shipped and **T7** proved the tree refuses to leave, so the ruling **confirms what is built and changes no code**. It is D-057's ruling 3 for F-28 re-applied: *no reader of `memory_item` exists yet, so choosing which of point or band it should trust would be choosing for it* — the redundancy/priority call is **deferred to the eventual reader**, not made now. The **midpoint** (c) is **not** taken: it is the one reading §12.2 flags as irreversible, and it stays refused. The **redundant** reading (b) is **not** taken either, so `confidence` is not left inert and does not become the dead column F-27 and §14.8 limitation 1 warn a reader cannot distinguish from a dropped one |
+
+**What this ruling does not do**, stated so nobody has to infer it. It does **not** authorise a
+`decision.uncertainty` column — **F-30 stays `OPEN` with no batch** (D-057 ruling 4 chose stage 10 over the
+irreversible migration, and D-064 does not revisit it). It does **not** wire `memory_item` to a route, declined
+four times and not offered in §15.6. It does **not** retire any of §15.5's five limitations, including limitation
+2 — the one F-24's closure could most easily have been read to retire, and the one ruling 2 explicitly defers to
+the reader rather than resolving. It does **not** reopen F-27, F-26 or F-28, and does **not** close F-18 (whose
+gap 4 is stage 10's meter). It does **not** establish a priority between point and band — ruling 2 *declines* to,
+on the reasoning that no reader exists to hold one. And it does **not** enumerate stages beyond 11.
+
+**Next.** With 8.8 approved and F-24 closed, the other batch D-057's ruling 4 scheduled beside it — **stage 10**,
+knowledge sufficiency (F-18's gap 4 and two of the nine `DOSSIER_VIEW_GAPS`) — is the next batch, still unbuilt
+and still opening with the derivation §12.3 says it needs. **The next finding id stays F-48**: a ruling that
+approves a built batch and answers a asked question invents nothing.

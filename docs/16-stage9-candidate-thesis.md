@@ -695,3 +695,16 @@ named when D-057 was written).
 **Next.** The third question (§15.6 question 2) and F-24's status (§15.6 question 1) go to the owner. **Stage 10**
 — knowledge sufficiency, F-18's gap 4 and two of the nine `DOSSIER_VIEW_GAPS` — remains the other batch ruling 4
 scheduled, still unbuilt, still opening with the derivation §12.3 says it needs.
+
+**Annotated by D-064 (2026-11-28), not rewritten.** The two paragraphs above are this section's record as written
+when 8.8 was delivered and its board awaited review; both questions have since been ruled, and the text stands as
+it was put with the outcome recorded here rather than retro-fitted into it. **Q1 — F-24 is `CLOSED`** on the band
+and not on the third question, so the *"F-24 stays `OPEN` until that ruling"* above is now resolved: the band
+exists, the defect F-24 named is remedied, and §15.5's limitation 2 (three confidence-axis numbers, no priority
+rule) stays published beside the closure on D-056's gap-2 distinction applied a fourth time. **Q2 — §12.2's third
+question is ruled (a): `confidence` is a third, independent claim**, the reversible posture 8.8 shipped, so the
+question that "go[es] to the owner" above is answered — `confidence` stays the point estimate, the redundancy call
+is deferred to the eventual reader on D-057 ruling 3's logic, and the irreversible midpoint is **not** taken. **No
+code changed** (`git diff ffb5d1a HEAD -- backend/` is empty): ruling (a) confirms what was built. **F-30 stays
+`OPEN` with no batch** and **stage 10 remains the next, still-unbuilt batch**, both unchanged by D-064. The full
+ruling is `docs/15` §15.7; the next finding id stays **F-48**.

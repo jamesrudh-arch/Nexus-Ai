@@ -442,6 +442,43 @@ def decision_table() -> str:
     )
 
 
+def ruling_table() -> str:
+    """§13 — what was ruled. Deliberately not the same helper as §12's decision table: §12 asserts the
+    questions as they were put, and a table that rendered both would let a ruling silently rewrite a
+    question. The two are separate functions asserting separate things."""
+    return table(
+        ["#", "Question as put", "Ruled", "What it changes"],
+        [
+            ("1", "Is Stage 8.8 approved, and is F-24 closed?",
+             "<b>Approved, recorded as D-064</b>, and <b>F-24 <span class='ok'>CLOSED</span></b> — on the "
+             "<b>band</b>, <i>not</i> on &sect;12.2&rsquo;s third question",
+             "The 8.8 row in <span class='mono'>docs/07</span> becomes <span class='mono'>REVIEWED — APPROVED "
+             "2026-11-28 (D-064)</span>. F-24&rsquo;s defect was <i>one confidence number where &sect;3.1 asks "
+             "for a band</i>, and the band now exists, so the finding is remedied. &sect;11&rsquo;s <b>limitation "
+             "2 stands as published beside the closure</b> rather than being retired by it: three "
+             "confidence-axis numbers coexist with no priority rule, and which of point or band a reader trusts "
+             "is deferred to the reader by ruling 2 rather than settled here. D-053&rsquo;s ruling 1 distinction "
+             "for <span class='mono'>O-012</span>, re-drawn by D-055 for F-25 and D-056 for F-18&rsquo;s gap 2, "
+             "applied a <b>fourth</b> time. F-24 is <b>not</b> an <span class='mono'>O-</span> row, so "
+             "<span class='mono'>docs/00</span> still ends at <span class='mono'>O-014</span>"),
+            ("2", "&sect;12.2&rsquo;s third question — what becomes of <span class='mono'>confidence</span> now "
+                  "that a band sits beside it?",
+             "<b>(a) — a third, independent claim</b>",
+             "<span class='mono'>confidence</span> <b>stays the point estimate it has always been</b>, written on "
+             "its own terms, neither derived from the band nor the band from it. This is the reversible posture "
+             "&sect;3 shipped and <b>T7</b> proved the tree refuses to leave, so the ruling <b>confirms what is "
+             "built and changes no code</b> (<span class='mono'>git diff ffb5d1a HEAD -- backend/</span> is "
+             "empty). It is D-057&rsquo;s ruling 3 for F-28 re-applied: <i>no reader of "
+             "<span class='mono'>memory_item</span> exists yet, so choosing which of point or band it should "
+             "trust would be choosing for it</i> — the redundancy/priority call is <b>deferred to the eventual "
+             "reader</b>. The <b>midpoint</b> (c) is <b>not</b> taken: it is the one reading &sect;12.2 flags as "
+             "irreversible, and it stays refused. The <b>redundant</b> reading (b) is <b>not</b> taken either, so "
+             "<span class='mono'>confidence</span> is not left inert and does not become the dead column F-27 and "
+             "&sect;14.8 limitation 1 warn a reader cannot distinguish from a dropped one"),
+        ],
+    )
+
+
 def main() -> pathlib.Path:
     tokens = re.sub(r"@font-face \{[^}]*\}", "", (HERE / "tokens.css").read_text())
 
@@ -615,6 +652,35 @@ def main() -> pathlib.Path:
         + "<p>Whatever is ruled, <b>two things do not change without a ruling of their own</b>: no "
           "<span class='mono'>decision.uncertainty</span> column (F-30, D-057 ruling 4), and no wiring of "
           "<span class='mono'>memory_item</span> to a route, declined four times and not offered here.</p>",
+
+        # -- 13 -----------------------------------------------------------------
+        "<h3>13 &middot; D-064 &mdash; the two rulings"
+        "<span class='tag'>2026-11-28 &middot; docs/15 &sect;15.7</span></h3>"
+        "<p>Both questions in &sect;12 were answered at their single marked recommendation &mdash; Q1 <b>Yes</b> "
+        "(approve 8.8, close F-24 on the band), Q2 <b>(a)</b> (a third, independent claim) &mdash; and are "
+        "recorded as <b>D-064</b>. &sect;12 is left as it was put; this section is the ruling. <b>No code "
+        "changed</b> &mdash; <span class='mono'>git diff ffb5d1a HEAD -- backend/</span> is empty, because "
+        "Q2&rsquo;s ruling (a) <i>is</i> the posture the batch already shipped (the point written independently, "
+        "the midpoint refused and proven refused by <b>T7</b>) &mdash; and the gate re-ran anyway, because this "
+        "section quotes what it produces:</p>"
+        + verbatim("captured after the ruling, on an unchanged backend tree", BLOCK_GATE)
+        + "<div class='card'>" + ruling_table() + "</div>"
+        + "<p><b>What this ruling does not do</b>, stated so nobody has to infer it. It does <b>not</b> authorise "
+          "a <span class='mono'>decision.uncertainty</span> column &mdash; <b>F-30 stays "
+          "<span class='no'>OPEN</span> with no batch</b> (D-057 ruling 4 chose stage 10 over the irreversible "
+          "migration, and D-064 does not revisit it). It does <b>not</b> wire "
+          "<span class='mono'>memory_item</span> to a route, declined four times and not offered in &sect;12. It "
+          "does <b>not</b> retire any of &sect;11&rsquo;s five limitations, including limitation 2 &mdash; the one "
+          "F-24&rsquo;s closure could most easily have been read to retire, and the one ruling 2 explicitly "
+          "defers to the reader rather than resolving. It does <b>not</b> reopen F-27, F-26 or F-28, and does "
+          "<b>not</b> close F-18 (whose gap 4 is stage 10&rsquo;s meter). It does <b>not</b> establish a priority "
+          "between point and band &mdash; ruling 2 <i>declines</i> to, on the reasoning that no reader exists to "
+          "hold one. And it does <b>not</b> enumerate stages beyond 11.</p>"
+        + "<p><b>Next.</b> With 8.8 approved and F-24 closed, the other batch D-057&rsquo;s ruling 4 scheduled "
+          "beside it &mdash; <b>stage 10</b>, knowledge sufficiency (F-18&rsquo;s gap 4 and two of the nine "
+          "<span class='mono'>DOSSIER_VIEW_GAPS</span>) &mdash; is the next batch, still unbuilt and still "
+          "opening with the derivation &sect;12.3 says it needs. <b>The next finding id stays F-48</b>: a ruling "
+          "that approves a built batch and answers an asked question invents nothing.</p>",
     ])
 
     html_out = (
@@ -625,10 +691,11 @@ def main() -> pathlib.Path:
         "<div class=\"lede\">Nexus-AI &middot; Stage 8 of 23 &middot; sub-deliverable 8.8 &middot; "
         "ordered by D-057&rsquo;s ruling 2 as <b>two endpoints, "
         "<span class=\"mono\">confidence_low</span> + <span class=\"mono\">confidence_high</span></b> &middot; "
-        "<b>AWAITING REVIEW</b> &middot; <b>F-24 BUILT</b>, its status the owner&rsquo;s (&sect;12 Q1) &middot; "
-        "<b>&sect;12.2&rsquo;S THIRD QUESTION ASKED, NOT DECIDED</b> (&sect;12 Q2) &middot; "
-        "<b>F-30 OPEN</b>, no batch &middot; next finding id <b>F-48</b> (unchanged &mdash; a batch that builds "
-        "a ruled shape and asks a ruled question finds nothing)</div>"
+        "<b>APPROVED 2026-11-28 (D-064)</b> &middot; <b>F-24 CLOSED</b> on the band, not on the third question "
+        "(&sect;13 Q1) &middot; <b>&sect;12.2&rsquo;S THIRD QUESTION RULED (a)</b> &mdash; "
+        "<span class=\"mono\">confidence</span> a third, independent claim, no code changed (&sect;13 Q2) &middot; "
+        "<b>F-30 OPEN</b>, no batch &middot; next finding id <b>F-48</b> (unchanged) &middot; next batch "
+        "<b>stage 10</b></div>"
         "<h1 style=\"font-size:var(--font-size-heading);font-weight:var(--font-weight-semibold);"
         "margin:6px 0 0\">The confidence band &mdash; two endpoints beside the point, and the third "
         "question asked</h1>"
@@ -657,16 +724,22 @@ def main() -> pathlib.Path:
         "re-aimed, not deleted.</b> Gate <b>1,727 passed / 2 skipped / 0 failed</b> (+28), mypy strict clean on "
         "<b>75</b>, ruff and format clean on <b>110</b>, <b>real-Postgres parity green</b>. <b>Ten tampered "
         "sites, ten caught, zero silent</b>, restore SHA-256-verified &mdash; including <b>T7</b>, the midpoint "
-        "derivation &sect;12.2 forbids a batch to take. <b>&sect;12.2&rsquo;s third question is asked, not "
-        "decided</b>: what <span class=\"mono\">confidence</span> becomes beside the band, recommended "
-        "<b>(a) a third independent claim</b> on D-057 ruling 3&rsquo;s own logic that no reader exists yet.</div>"
+        "derivation &sect;12.2 forbids a batch to take. <b>APPROVED 2026-11-28 (D-064)</b> at both marked "
+        "recommendations (&sect;13): <b>F-24 CLOSED</b> on the band and not on the third question, with "
+        "limitation 2 published beside the closure; and &sect;12.2&rsquo;s third question ruled <b>(a) a third, "
+        "independent claim</b> &mdash; <span class=\"mono\">confidence</span> stays the point estimate, the "
+        "redundancy call deferred to the eventual reader on D-057 ruling 3&rsquo;s logic that no reader exists "
+        "yet, the irreversible midpoint <b>not</b> taken, and <b>no code changed</b> because (a) is the posture "
+        "the batch already shipped.</div>"
         + body
-        + "<footer><b>Stage 8.8 &mdash; the confidence band.</b> <b>AWAITING REVIEW</b>: two questions in "
-          "&sect;12, each with one marked recommendation &middot; <b>F-24 built</b>, its status the "
-          "owner&rsquo;s (&sect;12 Q1: close on the band and not on the third question, D-056&rsquo;s gap-2 "
-          "distinction a fourth time) &middot; <b>&sect;12.2&rsquo;s third question asked, not decided</b> "
-          "(&sect;12 Q2: recommend <b>(a) a third independent claim</b>, the reversible posture the batch "
-          "ships; the <b>midpoint</b> is the irreversible reading and is <b>not</b> taken) &middot; migration "
+        + "<footer><b>Stage 8.8 &mdash; the confidence band.</b> <b>APPROVED 2026-11-28 (D-064)</b>: both "
+          "questions in &sect;12 answered at their marked recommendation, the ruling in &sect;13 &middot; "
+          "<b>F-24 CLOSED</b> on the band and not on the third question, with limitation 2 published beside the "
+          "closure (D-056&rsquo;s gap-2 distinction a fourth time) &middot; <b>&sect;12.2&rsquo;s third question "
+          "ruled (a) a third, independent claim</b> &mdash; <span class=\"mono\">confidence</span> stays the "
+          "point estimate, the redundancy call deferred to the eventual reader, the irreversible "
+          "<b>midpoint not taken</b>, and <b>no code changed</b> because (a) is the posture the batch shipped "
+          "&middot; migration "
           "<span class=\"mono\">0009_memory_confidence_band</span>, <b>two</b> statements "
           "<span class=\"mono\">ALTER TABLE memory_item ADD COLUMN confidence_low/confidence_high TEXT</span> "
           "each with the mirrored numeric <span class=\"mono\">CHECK</span>, checksum "
