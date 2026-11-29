@@ -46,7 +46,9 @@ Two things that closure does **not** do, both stated rather than left to be disc
 loop is still unfed in its own process — **F-45**, by design, disclosed in every response and rendered
 by the dashboard — because sharing a blotter is not sharing a feed. And the runner still writes no audit
 records: `audit_log.seq` is the primary key in both engines, so a second process appending to the chain
-is refused outright rather than merged (**F-46**, `OPEN`). The runner therefore prints a full report
+is refused outright rather than merged (**F-46**, `CLOSED` by D-061 — the blotter is the paper system of
+record and the chain the API's governance log, so the runner writing no chain records is the ruled
+boundary, not a pending defect). The runner therefore prints a full report
 every cycle and on exit, for the operator watching that process rather than the dashboard.
 
 ```bash
@@ -136,8 +138,9 @@ See `docs/02-feasibility-report.md` §3 for full matrix with sources.
 - ✅ Stage 9.1 — candidate thesis approved (D-057); F-26 answered and still `OPEN`
 - ✅ **PostgreSQL cutover built and audited** (D-058, `docs/17`) — SQLite stays the dev/test default because a server is not $0; F-35…F-38 and F-40 remain `OPEN`
 - 🔶 **Stage 11 — paper trading platform + dashboard frontend: delivered, `AWAITING REVIEW`** (D-059 recorded for ratification, `docs/18`) — F-41…F-43 `CLOSED`, **F-44 `OPEN`** (the paper ledger is in-process, so a restart loses the blotter), and **Q-6 needs a ruling** on the route gate that was lexical and is now semantic for the paper namespace
-- 🔶 **Stage 11.1 — the durable paper blotter: delivered** (D-060 ruled Q-6…Q-10, `docs/18` §5.8/§7.6) — F-44 `CLOSED`; F-46 and F-47 raised by the closure and `OPEN`
-- ⏭️ Next: rule F-46 (who writes the audit chain when two processes share a database) and F-47 (a reset marker in the blotter), then the remaining eleven dashboard pages **behind** their data rather than ahead of it; Phase 4 venue certification against demo/paper accounts only (still $0)
+- ✅ **Stage 11.1 — the durable paper blotter: delivered** (D-060 ruled Q-6…Q-10, `docs/18` §5.8/§7.6) — F-44 `CLOSED`; F-46 and F-47 raised by the closure and both since `CLOSED` (D-061, D-063)
+- 🔧 **Fix-all batch in progress** (owner: take every open finding at its recommended disposition, ruling shapes without asking) — F-46 `CLOSED` (D-061: the blotter is the paper record, the chain the API's governance log), F-19 `CLOSED` (D-062: a finding-id disambiguation index in `docs/00`), F-47 `CLOSED` (D-063: migration `0008_paper_reset` puts a durable reset boundary in the blotter and the projection is reconciled from it, so the account panel no longer reads `0 fills` beside a full blotter); charts now render on `/paper` and `/portfolio` from the durable fills
+- ⏭️ Next: the remaining migration-shape findings (F-30 `decision.uncertainty`/`payload`, F-24 confidence band, F-27 statement count, whose naive fix D-056 forbids) and the externally-blocked ones to document rather than fake-close (F-2 Bybit geo-block, F-5 intermittent feed, F-6 eleven asset classes with no verified free source), then the remaining dashboard pages **behind** their data rather than ahead of it; Phase 4 venue certification against demo/paper accounts only (still $0)
 
 **No live trading until Phases 0–9 gates pass + Nigerian legal review + separate live-authority approval.**
 

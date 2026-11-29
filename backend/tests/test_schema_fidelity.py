@@ -353,6 +353,11 @@ class TestMigration0004:
         # its own SQL, so this line is what 0007 hashes to and any edit to that SQL moves it. Adding
         # the line is the normal case the comment above describes; editing one already here is not.
         "0007_paper_ledger": "7d24b50142906f2ea399c11432470795ccd86aff3e32052ac42c9da56947e82b",
+        # 0008 is the F-47 reset boundary (D-063), added by the fix-all batch. New, so adding its line
+        # is the normal case; its comment prose is deliberately semicolon-free so its statement count is
+        # the 3 it actually applies rather than an inflated one — F-27's defect, which D-056 ruled not
+        # to fix in the counter, is simply not repeated here.
+        "0008_paper_reset": "6c93f61b74390662429b64bd78a917f70c7e1f8dadfe7cce80bfdbe277982a77",
     }
 
     def test_no_applied_migration_was_edited(self) -> None:
@@ -613,13 +618,14 @@ class TestMigration0006:
         assert report is not None
         assert [item.version for item in report.applied] == [m.version for m in MIGRATIONS]
         assert [item.version for item in report.applied][-3:] == [
-            "0005_memory_beliefs",
             "0006_memory_expiry",
-            # 0007 lands after 0006 even though its subject is the trading path rather than memory:
-            # forward-only ordering is a property of the log, not of the subject matter, so a
-            # migration about paper trading still cannot be inserted earlier than one already applied.
+            # 0007 lands after 0006 even though its subject is the trading path rather than memory, and
+            # 0008 (the F-47 reset boundary) lands after 0007 for the same reason: forward-only ordering
+            # is a property of the log, not of the subject matter, so a migration about paper trading
+            # still cannot be inserted earlier than one already applied.
             "0007_paper_ledger",
-        ], "0006 precedes 0007, and forward-only means neither can be inserted earlier"
+            "0008_paper_reset",
+        ], "0006 precedes 0007 precedes 0008, and forward-only means none can be inserted earlier"
         assert report.skipped == (), [s.reason for s in report.skipped]
         store.close()
 

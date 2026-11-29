@@ -58,6 +58,15 @@ class SqlPaperLedger:
     def fills(self, *, limit: int = 500) -> list[dict[str, Any]]:
         return list(self._store.paper_fills(limit=limit))
 
+    def record_reset(self, marker: dict[str, Any]) -> None:
+        """Append a reset boundary to the blotter (F-47). The marker is a row, never an edit."""
+        self._store.record_paper_reset(marker)
+
+    def last_reset(self, *, account_id: str) -> dict[str, Any] | None:
+        """The latest reset boundary for this account, or ``None`` if it has never been reset."""
+        marker = self._store.last_paper_reset(account_id=account_id)
+        return dict(marker) if marker is not None else None
+
     def describe(self) -> dict[str, Any]:
         """What this ledger is, in the shape `InMemoryPaperLedger.describe` established.
 

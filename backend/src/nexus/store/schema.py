@@ -612,6 +612,45 @@ CREATE INDEX IF NOT EXISTS ix_paper_fill_order ON paper_fill (order_id);
 CREATE INDEX IF NOT EXISTS ix_paper_fill_at    ON paper_fill (filled_at DESC);
 """
 
+# 0008: a durable reset boundary for the paper blotter (F-47, D-063). The comment prose below carries
+# no semicolons on purpose — `Migration.statements` counts semicolons, the defect F-27 records and D-056
+# ruled not to fix, so a comment that used them would inflate this migration's own count the way 0003's
+# and 0004's are inflated. Written clean, 0008 records 3 and applies 3.
+_PAPER_RESET = """
+-- 0008: a durable reset boundary for the paper blotter (F-47, D-063).
+--
+-- F-47: making the blotter durable in 0007 turned a non-question into a finding. The account is a
+-- projection and the blotter is the record, so a reset that replaced the projection and appended
+-- nothing left the two in permanent disagreement — rebuild_from_fills over the surviving rows
+-- reproduced the pre-reset account, and the only thing that said a reset had intervened was the
+-- projection's own created_at, which is in-process and dies on restart. Deleting the rows was
+-- rejected: a control that returned capital by destroying the evidence of what it returned from
+-- could not be audited.
+--
+-- So the boundary is recorded instead, append-only, in the blotter that is the system of record. A
+-- reset appends one paper_reset row, and a rebuild replays only the fills whose filled_at is later
+-- than the latest boundary — the inference the finding named, made explicit and durable. No column on
+-- paper_order or paper_fill is altered: the record tables stay exactly as 0007 wrote them, and the
+-- boundary is a new fact beside them rather than a rewrite of them.
+--
+-- epoch is a monotonic counter (reset 1, 2, 3) so the boundary is countable and publishable, and it is
+-- what last_paper_reset orders by — a real column rather than rowid, so this table needs no row_order
+-- surrogate and stays out of the six tables that carry one. The filter itself rides on reset_at
+-- against paper_fill.filled_at, both TEXT ISO-UTC and lexicographically ordered, the same
+-- representation 0007 stores every timestamp in. starting_cash is TEXT for the same byte-identical
+-- decimal reason as the rest of the blotter, so a reset records the capital it returned to verbatim.
+CREATE TABLE IF NOT EXISTS paper_reset (
+    reset_id      TEXT PRIMARY KEY,
+    account_id    TEXT NOT NULL,
+    epoch         INTEGER NOT NULL,
+    starting_cash TEXT NOT NULL,
+    currency      TEXT NOT NULL,
+    reset_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_paper_reset_account ON paper_reset (account_id);
+CREATE INDEX IF NOT EXISTS ix_paper_reset_at      ON paper_reset (reset_at DESC);
+"""
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         version="0001_operational",
@@ -670,5 +709,16 @@ MIGRATIONS: tuple[Migration, ...] = (
         # the intelligence tables. A migration that names a requirement it does not have is deferred and
         # *reported* on a backend where that table is absent, which would leave the paper platform
         # without its ledger for a reason it has nothing to do with.
+    ),
+    Migration(
+        version="0008_paper_reset",
+        description="give the paper blotter a durable reset boundary — paper_reset, an append-only "
+        "marker so a rebuild stops at the last reset instead of reproducing the pre-reset account, and "
+        "so the projection can be reconciled from the record at startup (F-47, D-063)",
+        sql=_PAPER_RESET,
+        # Requires nothing, for the same reason 0007 does: the boundary table stands alone, references
+        # the blotter only by convention (reset_at against paper_fill.filled_at) and by no foreign key,
+        # so it is never deferred for a table it does not have. It lands after 0007 because forward-only
+        # ordering is a property of the log, not of the subject matter.
     ),
 )

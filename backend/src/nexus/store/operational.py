@@ -247,6 +247,11 @@ class OperationalStore(Protocol):
 
     def paper_counts(self) -> tuple[int, int]: ...
 
+    # -- the paper reset boundary (F-47). A reset appends a marker so a rebuild can stop at it.
+    def record_paper_reset(self, payload: Mapping[str, Any]) -> None: ...
+
+    def last_paper_reset(self, *, account_id: str) -> dict[str, Any] | None: ...
+
     def save_execution_result(self, payload: Mapping[str, Any], *, audit_ref: str | None = None) -> None: ...
 
     def save_halt_event(
@@ -1053,6 +1058,57 @@ class SqlOperationalStore:
             item["simulated"] = bool(item.get("simulated"))
             out.append(item)
         return tuple(out)
+
+    def record_paper_reset(self, payload: Mapping[str, Any]) -> None:
+        """Persist one reset boundary marker (F-47, D-063).
+
+        A reset replaces the account, which is a projection, and leaves the blotter, which is the
+        record, alone — so without a durable marker the two disagree permanently and a rebuild over the
+        surviving fills reproduces the *pre-reset* account. This row is the marker: append-only, written
+        beside the fills it bounds and never updated. Deleting the rows it bounds was the rejected
+        alternative — a control that returned capital by destroying the evidence of what it returned
+        from could not be audited — so the boundary is recorded instead of the history being pruned.
+        """
+        reset_id = str(payload.get("reset_id") or "")
+        account_id = str(payload.get("account_id") or "")
+        if not reset_id or not account_id:
+            raise PersistenceError(
+                "a paper reset boundary cannot be persisted without a reset_id and an account_id"
+            )
+        assert_no_secrets(dict(payload))
+        with self._transaction() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO paper_reset
+                   (reset_id, account_id, epoch, starting_cash, currency, reset_at)
+                   VALUES (?,?,?,?,?,?)""",
+                (
+                    reset_id,
+                    account_id,
+                    int(payload.get("epoch") or 0),
+                    _num(payload.get("starting_cash")) or "0",
+                    str(payload.get("currency") or ""),
+                    _text(payload.get("reset_at")) or iso_utc(utc_now()),
+                ),
+            )
+
+    def last_paper_reset(self, *, account_id: str) -> dict[str, Any] | None:
+        """The latest reset boundary for an account, or ``None`` if it has never been reset.
+
+        Ordered by ``epoch`` — the monotonic counter each reset increments — rather than by insertion
+        order. The boundary is a sequence, and reading its latest term by the sequence is the natural
+        query on both engines, which is why ``paper_reset`` is the one paper table that carries no
+        ``row_order`` surrogate: nothing here depends on recovering insertion order, so the set of
+        tables the fidelity gate pins a surrogate to does not grow.
+        """
+        rows = self._query(
+            "SELECT * FROM paper_reset WHERE account_id = ? ORDER BY epoch DESC LIMIT 1",
+            (str(account_id),),
+        )
+        if not rows:
+            return None
+        item = dict(rows[0])
+        item["epoch"] = int(item.get("epoch") or 0)
+        return item
 
     # -- gateway results (durable idempotency) ---------------------------
 

@@ -29,7 +29,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 
-from nexus.paper.account import PaperAccount
+from nexus.paper.account import PaperAccount, rebuild_from_fills
 from nexus.paper.analysis import AnalysisConfig, QuoteFlowAnalyzer
 from nexus.paper.engine import PaperTradingEngine
 from nexus.paper.fill_model import FillModelConfig, SimulatedFillModel
@@ -144,6 +144,27 @@ def build_paper_platform(
         simulated_cash=starting,
         starting_cash=starting,
     )
+    # F-47 (D-063): the account is a *projection* of the durable blotter, and a projection that is never
+    # reconciled shows a fresh `starting_cash / 0 fills` account beside a full blotter on every restart —
+    # the disagreement the dashboard rendered before this batch. So when a ledger is passed, rebuild the
+    # account from the blotter rather than trusting the empty projection. The rebuild replays only the
+    # fills *since the last reset boundary*: that is what makes it correct across a reset and not merely
+    # across a restart, because replaying every surviving fill would reproduce the pre-reset account,
+    # which is exactly the defect F-47 named. No boundary yet (never reset) replays the whole blotter.
+    if ledger is not None and hasattr(ledger, "last_reset"):
+        boundary = ledger.last_reset(account_id=settings.paper_account_id)
+        since = str(boundary["reset_at"]) if boundary else None
+        blotter_fills = [
+            fill
+            for fill in ledger.fills(limit=100_000)
+            if since is None or str(fill.get("filled_at", "")) > since
+        ]
+        account = rebuild_from_fills(
+            account_id=settings.paper_account_id,
+            fills=blotter_fills,
+            currency=settings.paper_currency,
+            starting_cash=starting,
+        )
     fill_model = SimulatedFillModel(
         FillModelConfig(
             slippage_bps=Decimal(str(settings.paper_slippage_bps)),
@@ -378,17 +399,22 @@ def register_paper_routes(app: FastAPI, platform: PaperPlatform) -> None:
         account a projection of it, so a control that returned capital to its starting balance by
         destroying the evidence of what it was returned from could not be audited — and "a paper result
         must never be quoted without its account id and start time" is precisely the rule that would
-        become unenforceable. The reset is therefore recorded by what it leaves behind: the account's
-        ``created_at`` moves, the blotter does not, and the response reports both so a caller sees the
-        boundary instead of inferring it.
+        become unenforceable. The reset is therefore recorded by what it *appends*, not by what it leaves
+        behind: it writes a boundary marker to ``paper_reset`` (F-47, D-063), so the blotter stays
+        append-only but now carries the reset, and the response publishes that boundary beside the
+        retained counts so a caller sees the marker rather than inferring it from the account's
+        ``created_at``.
 
-        The consequence is stated rather than hidden, and recorded as **F-47**: across a reset the
-        projection and the record disagree permanently, because the blotter is append-only and carries
-        no reset marker. Rebuilding from the blotter after a reset reproduces the *pre-reset* account,
-        and the only thing that says a reset happened is the account's ``created_at`` being later than
-        the last fill's ``filled_at``. Before this batch the disagreement was invisible — both the
-        account and the blotter were in-process and both were cleared — so making the blotter durable is
-        what turned a non-question into a finding.
+        This closes **F-47**, which Stage 11.1 raised when it made the blotter durable and thereby turned
+        a non-question into a finding: across a reset the projection and the record disagreed
+        permanently, because the blotter carried no reset marker and a rebuild over the surviving rows
+        reproduced the *pre-reset* account. The marker is the fix — ``rebuild_from_fills`` and the
+        startup reconcile in ``build_paper_platform`` now replay only the fills later than the latest
+        boundary, so a rebuild stops at the reset instead of undoing it. Before the blotter was durable
+        the disagreement was invisible — both the account and the blotter were in-process and both were
+        cleared — so making the blotter durable is what turned a non-question into a finding, and the
+        boundary is what closes it. The rows are still never deleted: the marker bounds them, it does not
+        replace them.
         """
         starting = Decimal(str(platform.engine.account.starting_cash))
         orders_before, fills_before = (
@@ -399,12 +425,19 @@ def register_paper_routes(app: FastAPI, platform: PaperPlatform) -> None:
         platform.engine.reset()
         orders_after = platform.engine.orders(limit=100_000)
         fills_after = platform.engine.fills(limit=100_000)
+        boundary = platform.engine.reset_boundary()
         return {
             "reset": True,
             "simulated": True,
             "environment": "PAPER",
             "starting_cash": str(starting),
             "account": platform.engine.snapshot().to_dict(),
+            # The durable boundary this reset appended (F-47, D-063): ``epoch`` is which reset this is
+            # (1, 2, 3 …) and ``reset_at`` is the instant a rebuild replays fills after. Published so the
+            # marker is visible rather than something a caller has to know to look for in ``paper_reset``.
+            "reset_boundary": (
+                {"epoch": boundary["epoch"], "reset_at": boundary["reset_at"]} if boundary else None
+            ),
             # What the reset did not touch: equal before and after by construction, and published
             # because a control whose side effects a caller has to guess is a control that gets
             # misused. An operator who believes this discarded the history will quote the rebuilt

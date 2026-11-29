@@ -394,12 +394,17 @@ class TestTheBlotterIsNotTheLiveTables:
 
 
 class TestResetDoesNotDeleteTheRecord:
-    """F-47, measured: a reset moves the projection and leaves the record alone.
+    """F-47 (D-063): a reset moves the projection, leaves the record alone, and appends a boundary.
 
-    Before this batch the disagreement was invisible — the account and the blotter were both in-process
-    and both were cleared together. Making the blotter durable is what turned it into something a test
-    can state, so the test states it rather than leaving a reader to discover it by rebuilding a curve
-    that does not match the account it was rebuilt for.
+    Before Stage 11.1 the disagreement was invisible — the account and the blotter were both in-process
+    and both were cleared together. Making the blotter durable turned it into something a test could
+    state; the boundary marker is what closes it. These tests now assert that a reset is recorded in the
+    blotter, that the marker survives a restart and increments, that a rebuild which respects the
+    boundary reproduces the post-reset account rather than the pre-reset one, and that a new process
+    reconciles the projection from the record instead of showing a fresh account beside a full blotter.
+    The rows are still never deleted — the marker bounds them, it does not prune them — which is the
+    alternative this design rejected, because a control that destroyed the evidence of what it returned
+    capital from could not be audited.
     """
 
     def test_the_route_reports_what_it_retained(
@@ -430,14 +435,21 @@ class TestResetDoesNotDeleteTheRecord:
         assert len(after) == fills_written, "the blotter is still served after the reset"
         assert Decimal(response["account"]["simulated_cash"]) == CASH, "the projection did move"
         assert response["account"]["fills_applied"] == 0
+        # F-47 (D-063): the reset appended a durable boundary marker and the route publishes it, so the
+        # marker is visible rather than something a caller has to know to look for in `paper_reset`.
+        assert response["reset_boundary"]["epoch"] == 1, "the first reset is epoch 1"
+        assert response["reset_boundary"]["reset_at"], "and it carries the instant a rebuild replays after"
 
-    def test_rebuilding_after_a_reset_reproduces_the_pre_reset_account(self, tmp_path: Path) -> None:
-        """The consequence, demonstrated: the record no longer describes the projection.
+    def test_a_reset_writes_a_durable_boundary_and_a_rebuild_stops_at_it(self, tmp_path: Path) -> None:
+        """F-47 fixed (D-063): the reset appends a marker, so a rebuild that respects the boundary
+        reproduces the *post*-reset account instead of the pre-reset one.
 
-        This is not a defect to fix by deleting rows — deleting them would remove the evidence that a
-        reset happened at all. It is the boundary a reader has to be told about, and the reason the
-        account's ``created_at`` matters: it is later than the last fill's ``filled_at``, which is the
-        only thing in the data that says a reset intervened.
+        This test replaced one named ``...reproduces_the_pre_reset_account``, which asserted the
+        disagreement was permanent. It was not wrong when written — that was the behaviour Stage 11.1
+        shipped — but leaving it green after the boundary landed would have been a test whose name lied
+        about the code beside it. The rows are still never deleted: a rebuild over *all* of them still
+        reproduces the old account, which is exactly why the boundary has to be read rather than the
+        blotter pruned. The marker turns a permanent disagreement into a boundary a rebuild stops at.
         """
         db = tmp_path / "nexus.db"
         store, ledger, engine = build(db)
@@ -447,12 +459,66 @@ class TestResetDoesNotDeleteTheRecord:
         after_reset = engine.snapshot(marks=MARKS)
         assert after_reset.fills_applied == 0 and after_reset.equity == CASH
 
-        rebuilt = rebuild_from_fills(
+        # The boundary is durable and in the record, not inferred from the projection's created_at.
+        boundary = ledger.last_reset(account_id="PAPER-MAIN")
+        assert boundary is not None, "the reset appended a marker to the blotter"
+        assert boundary["epoch"] == 1, "the first reset is epoch 1"
+        assert boundary["starting_cash"] == str(CASH), "and records the capital it returned to, verbatim"
+
+        # A rebuild over ALL fills still reproduces the old account — the rows were not deleted.
+        rebuilt_all = rebuild_from_fills(
             account_id="PAPER-MAIN", fills=ledger.fills(), currency="USD", starting_cash=CASH
         ).snapshot(marks=MARKS)
-        assert rebuilt.equity == before_reset.equity, "the blotter still describes the old account"
-        assert rebuilt.equity != after_reset.equity, "and therefore not the reset one"
+        assert rebuilt_all.equity == before_reset.equity, "the blotter still holds the pre-reset fills"
+
+        # A rebuild that STOPS AT the boundary reproduces the reset account: the one fill predates the
+        # marker, so nothing survives it and the rebuilt account is the fresh one the reset produced.
+        since = [f for f in ledger.fills() if str(f["filled_at"]) > str(boundary["reset_at"])]
+        assert since == [], "the pre-reset fill is earlier than the boundary, so it is not replayed"
+        rebuilt_since = rebuild_from_fills(
+            account_id="PAPER-MAIN", fills=since, currency="USD", starting_cash=CASH
+        ).snapshot(marks=MARKS)
+        assert rebuilt_since.equity == after_reset.equity, "the boundary lets the rebuild stop at the reset"
         store.close()
+
+    def test_the_boundary_survives_a_restart_and_the_epoch_increments(self, tmp_path: Path) -> None:
+        """The marker is in the record, so a new process reads the same boundary and the next reset is
+        epoch 2 — the count is durable rather than a number this process happens to remember, which is
+        the whole reason the boundary lives in the blotter and not on the in-process projection."""
+        db = tmp_path / "nexus.db"
+        store, ledger, engine = build(db)
+        engine.reset()
+        assert ledger.last_reset(account_id="PAPER-MAIN")["epoch"] == 1
+        store.close()
+
+        store2, ledger2, engine2 = build(db)
+        assert ledger2.last_reset(account_id="PAPER-MAIN")["epoch"] == 1, "the boundary survived the restart"
+        engine2.reset()
+        assert ledger2.last_reset(account_id="PAPER-MAIN")["epoch"] == 2, "the second reset increments"
+        store2.close()
+
+    def test_a_new_process_reconciles_the_projection_from_the_blotter(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """F-47's user-visible half: before, a restart showed a fresh ``100000 / 0 fills`` account beside
+        a full blotter, because the projection was never reconciled with the record. Now
+        ``build_paper_platform`` rebuilds it from the durable fills, so the account a dashboard renders
+        reflects the blotter rather than contradicting it."""
+        monkeypatch.delenv("NEXUS_AUDIT_BACKEND", raising=False)
+        db = tmp_path / "nexus.db"
+        store, ledger, engine = build(db)
+        trade_once(engine)
+        fills_written = len(ledger.fills())
+        expected_cash = engine.snapshot(marks=MARKS).simulated_cash
+        assert fills_written > 0 and expected_cash != CASH, "the premise: a trade moved the cash"
+        store.close()
+
+        cfg = Settings(database_url=f"sqlite:///{db}", paper_enabled=True)
+        with TestClient(create_app(settings=cfg)) as client:
+            account = client.get("/v1/paper/account").json()
+
+        assert account["fills_applied"] == fills_written, "the projection reflects the record, not a fresh 0"
+        assert Decimal(account["simulated_cash"]) == expected_cash, "and reconciles to the writer's cash"
 
 
 class TestTheLedgerSatisfiesTheProtocol:

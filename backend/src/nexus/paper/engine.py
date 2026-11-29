@@ -73,6 +73,10 @@ class PaperLedger(Protocol):
 
     def fills(self, *, limit: int = 500) -> list[dict[str, Any]]: ...
 
+    def record_reset(self, marker: dict[str, Any]) -> None: ...
+
+    def last_reset(self, *, account_id: str) -> dict[str, Any] | None: ...
+
 
 class InMemoryPaperLedger:
     """The default ledger: a bounded in-process log.
@@ -85,6 +89,7 @@ class InMemoryPaperLedger:
     def __init__(self, *, order_limit: int = 5_000, fill_limit: int = 20_000) -> None:
         self._orders: list[dict[str, Any]] = []
         self._fills: list[dict[str, Any]] = []
+        self._resets: list[dict[str, Any]] = []
         self._lock = threading.RLock()
         self._order_limit = order_limit
         self._fill_limit = fill_limit
@@ -108,6 +113,20 @@ class InMemoryPaperLedger:
     def fills(self, *, limit: int = 500) -> list[dict[str, Any]]:
         with self._lock:
             return list(self._fills[-limit:])
+
+    def record_reset(self, marker: dict[str, Any]) -> None:
+        # Resets are a human action, not a high-frequency event, so the boundary list is uncapped: the
+        # order and fill bounds exist because a process has to hold a churning blotter, and a reset
+        # marker is neither churning nor large. Pruning it would forget a boundary the record still has.
+        with self._lock:
+            self._resets.append(dict(marker))
+
+    def last_reset(self, *, account_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            for marker in reversed(self._resets):
+                if marker.get("account_id") == account_id:
+                    return dict(marker)
+            return None
 
     def describe(self) -> dict[str, Any]:
         with self._lock:
@@ -252,19 +271,64 @@ class PaperTradingEngine:
 
         The idempotency map is cleared too, and that is deliberate: after a reset the engine is a
         new machine, so an intent id it has seen before should be allowed to run again rather than
-        being answered from a history that no longer exists. A reset is visible in the account's
-        ``created_at``, which is why a paper result should never be quoted without it.
+        being answered from a history that no longer exists.
+
+        The reset also appends a **boundary marker** to the blotter (F-47, D-063). The account is a
+        projection and the blotter is the record, so replacing one and not the other used to leave them
+        in permanent disagreement: a rebuild over the surviving fills reproduced the *pre-reset*
+        account, and the only thing that said a reset had intervened was this in-process account's
+        ``created_at``, which dies on restart. The marker makes the boundary durable and explicit — it
+        is written to the ledger beside the fills it bounds, carries the epoch (reset 1, 2, 3) and the
+        capital returned to, and a rebuild that respects it replays only the fills later than it. The
+        rows are *not* deleted: deleting them would destroy the evidence the reset is recorded against,
+        which is the alternative this design rejected. ``created_at`` still moves, and a paper result
+        should still never be quoted without its account id and start time — but the boundary now lives
+        in the record rather than only in the projection.
         """
         capital = self._account.starting_cash if starting_cash is None else starting_cash
         with self._lock:
+            account_id = self._account.account_id
+            currency = self._account.currency
+            previous = (
+                self._ledger.last_reset(account_id=account_id)
+                if hasattr(self._ledger, "last_reset")
+                else None
+            )
+            epoch = int((previous or {}).get("epoch", 0)) + 1
+            # Durability first: the boundary is written before the projection is replaced, so a ledger
+            # that refuses the marker leaves the account un-reset rather than reset with no record of it.
+            if hasattr(self._ledger, "record_reset"):
+                self._ledger.record_reset(
+                    {
+                        "reset_id": new_id("PPR"),
+                        "account_id": account_id,
+                        "epoch": epoch,
+                        "starting_cash": str(capital),
+                        "currency": currency,
+                        "reset_at": iso_utc(utc_now()),
+                    }
+                )
             self._account = PaperAccount(
-                account_id=self._account.account_id,
-                currency=self._account.currency,
+                account_id=account_id,
+                currency=currency,
                 simulated_cash=capital,
                 starting_cash=capital,
             )
             self._seen.clear()
             return self._account.snapshot()
+
+    def reset_boundary(self) -> dict[str, Any] | None:
+        """The latest durable reset boundary for this account, or ``None`` if never reset (F-47).
+
+        Read through the ledger rather than cached on the engine, so the runner and the API — two
+        processes on one blotter — report the same boundary, which is the whole point of F-44's shared
+        ledger and the reason the marker lives in the record and not in this process.
+        """
+        if not hasattr(self._ledger, "last_reset"):
+            return None
+        with self._lock:
+            account_id = self._account.account_id
+        return self._ledger.last_reset(account_id=account_id)
 
     # -- running a trade ---------------------------------------------------
 

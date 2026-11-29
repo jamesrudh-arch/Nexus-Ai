@@ -765,7 +765,7 @@ The residue worth carrying forward is therefore narrow and named: *if paper resu
 evidence in a dispute, the blotter's lack of tamper-evidence becomes relevant* — at which point the
 remedy is a chain over the blotter, not a second writer on the governance chain.
 
-### 7.8 F-47 `OPEN` — across a reset, the projection and the record disagree permanently
+### 7.8 F-47 `CLOSED` (D-063) — across a reset the projection and the record disagreed; a durable boundary now lets a rebuild stop at it
 
 **Created by this batch, and worth saying plainly: making the blotter durable turned a non-question into
 a finding.** Before, the account and the blotter were both in-process and `POST /v1/paper/reset`
@@ -790,6 +790,32 @@ a schema change with a migration, so it is raised rather than folded into this o
 docstring and the dashboard's reset confirmation now state what the reset does *not* do; the
 confirmation previously promised it would discard the fills, which is no longer true and would have
 been the kind of claim an operator acts on.
+
+**Disposition (fix-all batch, 2026-11-28, D-063): `CLOSED` by ruling and by code — annotated, not
+rewritten.** The owner's standing instruction is to take every open finding at its recommended
+disposition and proceed, and to rule the shape of a fix without asking when it can be justified — which
+lifts the "shape reserved for the owner" hold §9 recorded. The shape ruled is the **reset marker in the
+blotter**, the first of the two options this finding named, rather than a `blotter_epoch` column on the
+account: a marker is purely additive (migration `0008_paper_reset` creates one new append-only table and
+alters no column on `paper_order` or `paper_fill`, so the record tables stay exactly as `0007` wrote
+them), and putting the epoch on the *account* would not help a rebuild partition the blotter, because the
+account is the projection that dies on restart. A reset now appends one `paper_reset` row carrying a
+monotonic `epoch` and `reset_at`; `rebuild_from_fills` and the startup reconcile in `build_paper_platform`
+replay only the fills whose `filled_at` is later than the latest boundary, so a rebuild **stops at** the
+reset instead of undoing it. This closes both halves: the reset boundary the finding named, *and* the
+user-visible symptom it implied — a restarted process was showing a fresh `100000 / 0 fills` account beside
+a full blotter because nothing ever reconciled the projection with the record, and now `build_paper_
+platform` does, so the live account panel reads `fills_applied=15` against the 15-fill blotter rather than
+contradicting it. The rows are still never deleted: the marker bounds them, it does not prune them, which
+is the alternative this finding rejected. **Residue, accepted and named:** the boundary filter compares
+`filled_at` against `reset_at` as TEXT ISO-UTC, so it relies on the two processes sharing a clock — true
+for the single-host paper deployment (D-021) and a reason to revisit only if the runner and the API ever
+run on hosts whose clocks drift by more than the post-trade cooldown. **Next finding id: F-48** (unchanged
+— no new finding raised). The pinned test that asserted the disagreement was permanent
+(`test_rebuilding_after_a_reset_reproduces_the_pre_reset_account`) was rewritten to assert the boundary,
+because leaving it green under its old name would have been a test whose name lied about the code beside
+it; the protocol/table/upsert counts in `test_thesis_writer.py`, `test_schema_fidelity.py` and
+`test_postgres_store.py` moved by exactly the two methods, one table and one writer this adds.
 
 ---
 
@@ -829,8 +855,12 @@ choice. Q-7's ruling is the work of Stage 11.1 and is delivered (§7.6); Q-6 and
 shipped; Q-8 and Q-9 stand as the shipped defaults. Stage 11.1 raised two findings while delivering Q-7
 — F-46 and F-47. **F-46 is now `CLOSED` by D-061** (§7.7): the blotter is ruled the system of record for
 simulated trades and the chain the API's governance log, which satisfies Q-10's *record trades* for the
-runner through the durable blotter rather than through the chain. **F-47 stays `OPEN`** — it needs a
-migration to put a reset boundary in the blotter, and that shape is reserved for the owner.
+runner through the durable blotter rather than through the chain. **F-47 is now `CLOSED` by D-063**
+(§7.8): the fix-all instruction delegated the shape that §9 had reserved for the owner, and the shape
+ruled is the reset marker in the blotter — migration `0008_paper_reset` adds one append-only boundary
+table, a reset appends a row to it, and a rebuild replays only the fills later than the latest boundary,
+so the projection and the record no longer disagree across a reset (or across a restart, which the same
+reconcile fixes — the user-visible `100000 / 0 fills` symptom).
 
 ### Q-6 — CI's "no order endpoint" assertion was relaxed for one namespace
 

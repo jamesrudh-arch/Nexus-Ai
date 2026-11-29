@@ -88,3 +88,23 @@ CREATE TABLE IF NOT EXISTS paper_fill (
 );
 CREATE INDEX IF NOT EXISTS ix_paper_fill_order ON paper_fill (order_id);
 CREATE INDEX IF NOT EXISTS ix_paper_fill_at    ON paper_fill (filled_at DESC);
+
+-- The reset boundary (migration 0008_paper_reset, F-47, D-063). A reset replaces the account, which is
+-- a projection, and appends nothing to the blotter, which is the record, so across a reset the two
+-- disagreed permanently and rebuild_from_fills reproduced the pre-reset account. This table is the
+-- durable marker that makes the boundary explicit: a reset appends one row, and a rebuild replays only
+-- the fills whose filled_at is later than the latest reset_at. It is declared on the same terms as the
+-- two tables above — every value TEXT so a recorded decimal or timestamp comes back byte-identical —
+-- with one deliberate difference: no row_order. last_paper_reset orders by epoch, a real monotonic
+-- column, not by insertion order, so this table needs no rowid surrogate and stays out of the six
+-- tables store/operational.py orders by rowid that tests/test_schema_fidelity.py pins row_order to.
+CREATE TABLE IF NOT EXISTS paper_reset (
+    reset_id      TEXT PRIMARY KEY,
+    account_id    TEXT NOT NULL,
+    epoch         INTEGER NOT NULL,
+    starting_cash TEXT NOT NULL,
+    currency      TEXT NOT NULL,
+    reset_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_paper_reset_account ON paper_reset (account_id);
+CREATE INDEX IF NOT EXISTS ix_paper_reset_at      ON paper_reset (reset_at DESC);

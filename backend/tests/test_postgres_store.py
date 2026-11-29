@@ -243,10 +243,11 @@ class TestPortableTargetApplies:
                 "WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
             ).fetchall()
         }
-        # 17 before Stage 11.1, 19 after: `0003_paper.sql` adds the paper blotter's two tables.
-        # Asserted as a count so a table that stops being created, or one created by accident, fails
-        # here rather than showing up as a missing column in some later query.
-        assert len(tables) == 19, sorted(tables)
+        # 17 before Stage 11.1, 19 after it added the paper blotter's two tables, 20 after the F-47
+        # reset boundary (D-063) added `paper_reset` to `0003_paper.sql`. Asserted as a count so a table
+        # that stops being created, or one created by accident, fails here rather than showing up as a
+        # missing column in some later query.
+        assert len(tables) == 20, sorted(tables)
         # 0003_audit_append_only's protection is a trigger here, because a server binds a trigger to
         # its table; the mirror carries it in 0001 for that reason and that is not drift.
         functions = {
@@ -380,11 +381,11 @@ class TestStatementTranslation:
         # concatenated literal and schema_migration_skips' lives in migrations.py. Parsing the module
         # instead means the quoting style cannot hide one, and the count is asserted so it cannot
         # silently drop again.
-        # 15 until Stage 11.1 added the paper blotter's two writers. Each of the seventeen is
-        # EXPLAINed against the real schema below, so raising this number is what proves the two new
-        # `INSERT OR REPLACE`s plan on PostgreSQL as well as on SQLite — a statement that only one
-        # driver accepts is exactly the drift this test exists to refuse.
-        assert len(statements) == 17, f"expected 17 upserts across the store, found {len(statements)}"
+        # 15 until Stage 11.1 added the paper blotter's two writers, 18 after the F-47 reset boundary
+        # (D-063) added `record_paper_reset`. Each is EXPLAINed against the real schema below, so raising
+        # this number is what proves the new `INSERT OR REPLACE`s plan on PostgreSQL as well as on SQLite
+        # — a statement that only one driver accepts is exactly the drift this test exists to refuse.
+        assert len(statements) == 18, f"expected 18 upserts across the store, found {len(statements)}"
         assert any("op_projection" in s for s in statements), "the concatenated literal was missed"
         assert any("schema_migration_skips" in s for s in statements), "migrations.py was missed"
 

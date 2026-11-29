@@ -180,11 +180,12 @@ export default function PaperTradingPage() {
               "Reset the paper account to its starting capital?\n\n" +
               `This clears the ${account?.fills_applied ?? 0} simulated fills and every position built ` +
               "from them out of the account, which is a projection. It deletes nothing: the blotter is " +
-              "durable and append-only, so those fills stay in the database, stay served by " +
-              "/v1/paper/fills, and still replay into the pre-reset account. The audit log keeps its " +
-              "record too.\n\n" +
-              "A restarted equity curve is not a recovered one — and after this, rebuilding from the " +
-              "blotter reproduces the curve you are restarting from, not the fresh one (F-47)."
+              "durable and append-only, so those fills stay in the database and stay served by " +
+              "/v1/paper/fills. The reset appends a boundary marker to the blotter (F-47, closed by " +
+              "D-063), so a rebuild now replays only the fills after this point and reproduces the " +
+              "fresh account rather than the pre-reset one. The audit log keeps its record too.\n\n" +
+              "A restarted equity curve is a fresh one, not a recovered one — the history is retained " +
+              "and bounded by the marker, never deleted."
             }
             title="Return simulated capital to its starting balance"
           >
