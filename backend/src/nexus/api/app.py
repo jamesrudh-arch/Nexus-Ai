@@ -567,18 +567,20 @@ DOSSIER_VIEW_GAPS: tuple[dict[str, Any], ...] = (
         "element": "beliefs with confidence band, validity interval and change conditions",
         "asked_by": "docs/03 §7; docs/10 §3.1",
         "why_not_servable": (
-            "two of the three now exist and none of the three is served here. Stage 8.5 added F-18's "
-            "valid_from, valid_until and change_conditions (migration 0005_memory_beliefs) and the writer "
-            "that fills them (intelligence/memory.py, audited as memory.recorded), and this route serves "
-            "dossiers and their evidence only — there is no memory_item route, so a belief is recordable and "
-            "not readable over HTTP. The third is not servable anywhere: a 'confidence band' is an interval "
-            "on the confidence axis and memory_item.confidence is one NUMERIC(6,5) point, so the three new "
-            "columns do not deliver it — they are on the time axis. That is F-24, recorded in docs/15 §12 "
-            "rather than fixed, because two more columns are not this batch's ruling"
+            "all three now exist and none of the three is served here. Stage 8.5 added F-18's valid_from, "
+            "valid_until and change_conditions (migration 0005_memory_beliefs) and the writer that fills "
+            "them (intelligence/memory.py, audited as memory.recorded); Stage 8.8 added the confidence "
+            "band F-24 named — confidence_low and confidence_high (migration 0009_memory_confidence_band, "
+            "D-057's ruling 2) — so the band is no longer the missing third it was when this gap was first "
+            "recorded. But this route serves dossiers and their evidence only: there is no memory_item "
+            "route, so a belief and its band are recordable and not readable over HTTP. F-24 is CLOSED "
+            "(D-064) on the band; what remains unbatched is the route that would serve a memory item"
         ),
-        "deferred_by": "D-051 deferred this gap to the stage-10 memory_item writer, and Stage 8.5 has now "
-        "landed: the interval and the change conditions exist, and the writer refuses a confidence that has "
-        "neither. The band (F-24) and a route that serves memory items have no batch behind them",
+        "deferred_by": "D-051 deferred this gap to the stage-10 memory_item writer; Stage 8.5 has now landed "
+        "the interval and the change conditions and Stage 8.8 has landed the band (F-24, CLOSED by "
+        "D-064), so all three columns exist and the writer refuses a confidence that has neither "
+        "interval nor conditions. What is still deferred to the stage-10 writer is a route that serves "
+        "memory items, which has no batch behind it",
     },
     {
         "element": "disposition with reason code",

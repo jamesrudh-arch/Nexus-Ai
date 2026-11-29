@@ -460,10 +460,15 @@ class TestTheGapsArePartOfTheResponse:
 
         The other two changed kind in Stage 8.5, which **is** the batch they were deferred to, and
         each was filled differently: the contradiction link arrived and is served both ways, while the
-        beliefs gap gained three columns and a writer but no route and no band. Both texts now say what
-        landed and what did not, for the same reason the publication-time one does — a gap that still
-        reads as waiting sends the reader to a queue that is empty, and a gap that reads as closed hides
-        the half that is not.
+        beliefs gap gained three columns and a writer but no route. Both texts now say what landed and
+        what did not, for the same reason the publication-time one does — a gap that still reads as
+        waiting sends the reader to a queue that is empty, and a gap that reads as closed hides the half
+        that is not.
+
+        The beliefs gap changed kind once more in Stage 8.8, which landed the confidence band it had been
+        waiting on (D-057's ruling 2) and which D-064 then closed F-24 on, so the band is no longer the
+        missing third — only a memory_item route is. Its text was re-aimed for the same reason as the other
+        two: left reading "not servable anywhere" it would send the reader to a defect 8.8 fixed.
         """
         ruled = [gap for gap in DOSSIER_VIEW_GAPS if gap["deferred_by"] and "D-051" in gap["deferred_by"]]
         assert {gap["element"] for gap in ruled} == {
@@ -526,8 +531,19 @@ class TestTheGapsArePartOfTheResponse:
             "recordable and not readable over HTTP is the part this route cannot serve"
         )
         assert "F-24" in beliefs["why_not_servable"], (
-            "the band is the half the three new columns do not deliver — they are on the time axis — and "
-            "it is a recorded finding, not an omission this text may quietly absorb"
+            "the band was the half the three columns did not deliver, and it is a recorded finding, not an "
+            "omission this text may quietly absorb"
+        )
+        # Stage 8.8 landed the band (D-057 ruling 2) and D-064 closed F-24 on it, so this gap changed
+        # kind again: it no longer waits on a missing band, only on a route that would serve one. A text
+        # left saying "the band is not servable anywhere" after 8.8 would send the reader to a defect that
+        # was fixed, which is the same staleness the publication-time and contradiction gaps re-aimed.
+        assert "CLOSED" in beliefs["why_not_servable"] and "D-064" in beliefs["why_not_servable"], (
+            "8.8 landed the band and D-064 closed F-24 on it; the gap must say the band exists now rather "
+            "than read as still waiting on it"
+        )
+        assert "not servable anywhere" not in beliefs["why_not_servable"], (
+            "the band is servable in the memory writer since 8.8 — what is missing is a memory_item route"
         )
 
     def test_the_freshness_gap_says_why_the_stored_status_is_not_a_freshness_reading(self) -> None:
