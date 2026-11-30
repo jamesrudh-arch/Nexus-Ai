@@ -1,13 +1,18 @@
 # Stage 10 — Knowledge sufficiency: the meter, the bar, and the vocabulary
 
-**Status: RESEARCH — QUESTION POSED, AWAITING RULING** · Branch `arena/06913352-nexus-ai`
-**Scope authority: D-057 ruling 4, restated in `docs/16` §12.3** · **Findings raised: none — the next finding id stays F-48**
-**Question: stage 10.1's own, in §6 below** · **One gap text re-aimed (batch activity, not a finding): `DOSSIER_VIEW_GAPS` #8, the re-aim 8.8 missed**
+**Status: RESEARCH — RULED (D-065); build awaits one input** · Branch `arena/06913352-nexus-ai`
+**Scope authority: D-057 ruling 4, restated in `docs/16` §12.3** · **Decision recorded: D-065** · **Findings raised: none — the next finding id stays F-48**
+**Question: stage 10.1's own, in §6 below — Q1 ruled (a), Q2 ruled (a)** · **One gap text re-aimed (batch activity, not a finding): `DOSSIER_VIEW_GAPS` #8, the re-aim 8.8 missed**
 
 *This is a research-and-measurement batch, not a build batch — the kind 8.1 and 9.1 were. It opens with a
 derivation and a question, recorded now rather than invented later, because `docs/16` §12.3 is explicit that
-no document defines the meter, the bar, or the vocabulary of what the dossier is sufficient **for**. Nothing
-here is decided; §6 poses the question and the build awaits the ruling.*
+no document defines the meter, the bar, or the vocabulary of what the dossier is sufficient **for**. §6 posed
+the question; **D-065 ruled both parts at their marked recommendation** — Q1 (a), a binary judgement
+vocabulary, and Q2 (a), the Tier 0–4 ladder deferred to Stage 11. The rulings are written underneath each
+recommendation rather than into it, the way `docs/18` keeps a question's ruling beside its recommendation.
+Q1 (a) settles the **shape** of the vocabulary and leaves one input open — the positive judgement word, which
+the option said the owner names and this batch will not invent — so the build (stage 10.2) is authorised in
+shape and gated on that word, recommended in §6.3.*
 
 ---
 
@@ -310,6 +315,15 @@ stage 10 defines the meter. What closes the vocabulary?
   value-set entirely to Stage 11.** Honours §3.2's deferral but reads L-E's *"until stage 10 defines the
   meter"* as defining nothing, and leaves the `'85%'` leak open until Stage 11.
 
+> **Ruled — D-065, Q1 = (a).** The sufficiency vocabulary becomes a **closed binary judgement**: `INSUFFICIENT`
+> (which claims nothing) plus **one** sufficient word, enforced by the writer, refusing every other string —
+> which closes the `'85%'` leak for the right reason (not *is a number* but *is not a declared judgement*).
+> The ruling settles the **shape**, exactly as D-057's ruling 2 settled the band's shape as two columns and
+> left "what becomes of `confidence`" for 8.8 to ask. The one input it leaves open is the **positive word**
+> itself, which option (a) said the owner names and this batch will not invent; §6.3 records it and recommends
+> `SUFFICIENT`. The **bar** (what passes V1) stays Stage 11's per §3.2, untouched by this ruling. The build is
+> stage 10.2, gated on the word.
+
 ### Q2 — what becomes of the Tier 0–4 research-depth ladder?
 
 `docs/03` §7 and the `docs/10` §3.1 rail reference "Tier 0–4" and a "tier legend"; `docs/02`:420 uses "Tier 4"
@@ -326,26 +340,73 @@ inconsistently; **no document defines a single tier** (four references, zero def
   legend" is re-aimed to legend the judgement vocabulary instead of a depth scale that was never defined.
 - **(d) The ladder *is* the sufficiency scale** — same as Q1(c), decided from this side.
 
-If Q1 = (a) and Q2 = (a), stage 10.2 (the build) closes the vocabulary to two declared words, refuses
-everything else, leaves the tier ladder and the bar to Stage 11, and the meter is a real instrument without a
-single invented value.
+> **Ruled — D-065, Q2 = (a).** The Tier 0–4 research-depth ladder is **deferred to Stage 11**, where `docs/10`
+> §3.2 finalises the gate definitions. Stage 10 records the ladder as undefined and invents nothing, and the
+> rail's "tier legend" waits with it. One consequence for the gap list, recorded here and re-aimed by the build
+> rather than by this ruling: `DOSSIER_VIEW_GAPS` #4 (`research depth Tier 0–4`) currently carries
+> `deferred_by: None`, and Q2 (a) gives it a deferral — **Stage 11** — so stage 10.2 re-aims that text the way
+> §5 re-aimed #8. This ruling record changes no `app.py`, on D-064's precedent that a ruling quotes what the
+> build produces rather than pre-empting it.
+
+**D-065 ruled Q1 = (a) and Q2 = (a)**, both at their marked recommendation. So stage 10.2 (the build) closes
+the sufficiency vocabulary to **two declared words** and refuses everything else, leaves the **tier ladder**
+and the **bar** to Stage 11, and the meter becomes a real instrument without a single invented value — once the
+positive word Q1 (a) left open is supplied (§6.3).
+
+### 6.3 What D-065 settles, and the one input it leaves open
+
+**Settled.** The sufficiency vocabulary is a **closed binary judgement** (Q1 a) and the **Tier 0–4 ladder is
+Stage 11's** (Q2 a). Together these discharge `DOSSIER_VIEW_GAPS` #7 (`knowledge-sufficiency meter`,
+`deferred_by: stage 10`) into the stage 10.2 build, and re-defer #4 (`research depth Tier 0–4`) from `None` to
+Stage 11. The meter's **shape** is now fully derived *and* ruled: a judgement string, not a number, carried
+with a basis and a target, drawn from a closed two-word vocabulary, read by V1 at Stage 11.
+
+**Left open — the positive word.** Q1 (a) is *"INSUFFICIENT plus one sufficient word the owner names,"* and the
+ruling selected the shape without naming the word, so stage 10.2 cannot write the closed vocabulary until it is
+supplied. This batch will not invent it. The recommendation, grounded rather than chosen:
+
+> **`SUFFICIENT`** — the antonym of the one value the tree declares (`INSUFFICIENT`), the root of the column's
+> own name (`dossier.sufficiency`), and the word `docs/15` §6 L-E and `docs/10` §3.1 already use throughout
+> (*"what it is sufficient for"*). It is the minimal closure: the writer refuses every string that is neither
+> `INSUFFICIENT` nor `SUFFICIENT`, which is what turns the free-text field into a meter and refuses `'85%'`
+> because it is not a declared judgement. Confirm `SUFFICIENT`, or name another, and stage 10.2 builds.
+
+**Not settled by D-065, and deliberately so:**
+
+- **The bar.** What passes V1 for an instrument/session stays Stage 11's (`docs/10` §3.2); Q1 (a) closes the
+  vocabulary, not the threshold applied to it.
+- **The tier ladder's meaning.** Q2 (a) defers it; no tier is defined here.
+- **Gaps #1 and #9.** Neither question touches them: #1's detect and verdict halves stay unbuilt (the verdict
+  barred by A-02+A-08), and #9's reachable join stays unwired. They are not remedied by this ruling and need
+  their own scope.
+- **F-18's gap 4.** It is the meter (#7). D-065 rules its **shape**; F-18 stays `NARROWED`, not closed, until
+  stage 10.2 builds the meter — a finding's status is the owner's to set on the delivered thing, not on the
+  ruling that authorises it.
+- **No finding minted.** D-065 answers an asked question and invents nothing, so **the next finding id stays
+  F-48** — D-064's reasoning re-applied.
 
 ---
 
 ## 7. Limitations of this research
 
 1. **Nothing is built.** No meter, no vocabulary, no column, no route, no migration. The backend diff is the
-   gap #8 re-aim and its test (§5). `MIGRATIONS` stays at **9**; no checksum moves.
-2. **Nothing is decided.** §6 poses two questions and recommends; the owner rules. The build batch (stage
-   10.2) is authorised by that ruling and not before it, on the same cadence 8.8 and stage 10 were scheduled
-   under D-057 ruling 4.
-3. **The positive judgement word is not named here.** Q1(a) recommends a binary vocabulary but leaves the
+   gap #8 re-aim and its test (§5). `MIGRATIONS` stays at **9**; no checksum moves. *D-065 changes this: it
+   authorises stage 10.2 to build, but the building is that batch's, not this one's.*
+2. **Nothing is decided — superseded by D-065.** §6 posed two questions and recommended; the owner has now
+   ruled both at the marked recommendation (Q1 a, Q2 a). The build batch (stage 10.2) is authorised by that
+   ruling in **shape** and gated on the one input §6.3 names, on the same cadence 8.8 and stage 10 were
+   scheduled under D-057 ruling 4.
+3. **The positive judgement word is not named here.** Q1 (a) recommends a binary vocabulary but leaves the
    sufficient word to the owner, because the tree grounds only `INSUFFICIENT` and naming the other would be
-   inventing a value.
+   inventing a value. *D-065 selected the shape without supplying the word, so it stays open; §6.3 recommends
+   `SUFFICIENT` on grounding (the antonym of the declared default, the root of the column name) and stage 10.2
+   builds once it is confirmed.*
 4. **The bar is not touched.** What passes V1 for an instrument/session is Stage 11's (`docs/10` §3.2) and
-   §6 does not ask for it.
+   §6 does not ask for it. *D-065 Q2 (a) reaffirms this by deferring the tier ladder to Stage 11 alongside it.*
 5. **Gaps #1 and #9 are measured, not remedied.** #1's detect and verdict halves stay unbuilt (the verdict
    barred by A-02+A-08 from using confidence); #9's reachable join stays unbuilt and unwired (§2.6). Neither
-   is closed by this batch.
+   is closed by this batch, *and neither is touched by D-065 — they need their own scope.*
 6. **The `'85%'` leak is recorded, not fixed.** It is evidence for Q1, and closing it is a consequence of the
-   ruling, not an act of this research batch. `_is_numeric` is unchanged here.
+   ruling, not an act of this research batch. `_is_numeric` is unchanged here. *D-065 Q1 (a) rules it closed in
+   shape — a writer that refuses every string but two declared words refuses `'85%'` because it is neither — and
+   stage 10.2 builds that refusal.*

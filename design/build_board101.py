@@ -194,6 +194,28 @@ src/nexus/api/app.py — DOSSIER_VOCABULARIES, the route's own self-description,
 
   -> stance lists seven declared verbs and names what enforces them; sufficiency lists nothing."""
 
+RULING = """\
+D-065 — both questions ruled at their single marked recommendation
+
+  Q1 = (a)  the sufficiency vocabulary becomes a CLOSED BINARY JUDGEMENT: INSUFFICIENT (which claims
+            nothing) plus ONE sufficient word, the writer refusing every other string — which closes the
+            measured '85%' leak for the right reason (not a declared judgement, rather than not a number).
+            The ruling settles the SHAPE and leaves one input open — the positive word — exactly as D-057
+            ruling 2 settled the band's shape and left "what becomes of confidence" for 8.8 to ask.
+            docs/19 §6.3 recommends SUFFICIENT (antonym of the declared default, root of the column name);
+            stage 10.2 builds once it is confirmed.
+
+  Q2 = (a)  the Tier 0–4 research-depth ladder is DEFERRED TO STAGE 11, where docs/10 §3.2 finalises the
+            gate definitions. Stage 10 records it undefined and invents nothing; the rail's tier legend waits.
+
+  no code changed — git diff d1463ad HEAD -- backend/ is empty; a ruling record quotes what the build
+  produces rather than pre-empting it (D-064's precedent). Gate re-ran on the unchanged tree:
+  1,727 passed / 2 skipped / 0 failed · mypy strict 75 · ruff + format 110.
+
+  consequences recorded, not applied: DOSSIER_VIEW_GAPS #7 (deferred_by: stage 10) is discharged into
+  stage 10.2; #4 (deferred_by: None) is re-deferred to Stage 11. The bar stays Stage 11's; gaps #1 and #9
+  are untouched; F-18 stays NARROWED (gap 4 ruled in shape, not built); no finding minted — F-48 stays next."""
+
 
 # ---------------------------------------------------------------------------------------------
 # Tables
@@ -303,10 +325,13 @@ def limitation_table() -> str:
         [
             ("1", "<b>Nothing is built.</b> No meter, vocabulary, column, route or migration. The backend diff is the "
                   "gap #8 re-aim and its test (§5). <span class='mono'>MIGRATIONS</span> stays at <b>9</b>; no checksum moves."),
-            ("2", "<b>Nothing is decided.</b> §6 poses two questions and recommends; the owner rules. Stage 10.2 (the build) "
-                  "is authorised by that ruling and not before it."),
-            ("3", "<b>The positive judgement word is not named here.</b> Q1(a) recommends a binary vocabulary but leaves the "
-                  "sufficient word to the owner — the tree grounds only <span class='mono'>INSUFFICIENT</span>."),
+            ("2", "<b>Nothing is decided — superseded by D-065.</b> §6 posed two questions and recommended; the owner has "
+                  "ruled both at the marked recommendation (Q1 a, Q2 a). Stage 10.2 (the build) is authorised in <b>shape</b> "
+                  "and gated on the one input §6.3 names."),
+            ("3", "<b>The positive judgement word is not named here.</b> Q1 (a) recommends a binary vocabulary but leaves the "
+                  "sufficient word to the owner — the tree grounds only <span class='mono'>INSUFFICIENT</span>. <i>D-065 selected "
+                  "the shape without supplying the word, so it stays open; §6.3 recommends <span class='mono'>SUFFICIENT</span> "
+                  "and stage 10.2 builds once it is confirmed.</i>"),
             ("4", "<b>The bar is not touched.</b> What passes V1 for an instrument/session is Stage 11's "
                   "(<span class='mono'>docs/10</span> §3.2); §6 does not ask for it."),
             ("5", "<b>Gaps #1 and #9 are measured, not remedied.</b> #1's detect and verdict halves stay unbuilt (verdict "
@@ -327,14 +352,18 @@ def main() -> pathlib.Path:
         f"<style>{fonts_css()}{CSS}</style></head><body><div class='page'>")
 
     add("<header class='page-head'><p class='eyebrow'>Stage 10 &middot; sub-deliverable 10.1 &middot; "
-        "research and measurement &middot; <b class='warn'>question posed, awaiting ruling</b></p>"
+        "research and measurement &middot; <b class='ok'>ruled D-065 &mdash; Q1 (a), Q2 (a)</b></p>"
         "<h1>Knowledge sufficiency: the meter&rsquo;s shape is grounded, its vocabulary is not</h1>"
         "<p class='lede'><span class='mono'>docs/16</span> §12.3 is explicit that <i>no document defines the "
         "meter, the bar, or the vocabulary of what it is sufficient for</i>, and that stage 10 therefore "
         "<i>opens with a derivation and a question of its own, recorded now rather than invented later</i>. "
         "This board is that opening. §2 measures what exists, §3 derives the shape the documents already "
-        "force, §4 names the three things they reference and none defines, and §6 asks. "
-        "<b>Nothing is built and nothing is decided.</b> The one change this batch carries &mdash; gap #8&rsquo;s "
+        "force, §4 names the three things they reference and none defines, and §6 asked &mdash; and "
+        "<b class='ok'>D-065 ruled both questions at their marked recommendation</b>: Q1 (a), a closed binary "
+        "judgement vocabulary, and Q2 (a), the undefined Tier 0&ndash;4 ladder deferred to Stage 11. "
+        "<b>Nothing is built</b> &mdash; the ruling settles the meter&rsquo;s <i>shape</i> and leaves the build "
+        "(stage 10.2) to apply it, gated on the one input Q1 (a) left open (the positive word, §6.3 recommends "
+        "<span class='mono'>SUFFICIENT</span>). The one change this batch carries &mdash; gap #8&rsquo;s "
         "text re-aimed to the world Stage 8.8 made, and the green test that still asserted the old one "
         "(&sect;5) &mdash; is batch activity of the kind 8.8 recorded, not a finding, so <b>the next finding id "
         "stays F-48</b>.</p></header>")
@@ -448,25 +477,38 @@ def main() -> pathlib.Path:
         "</section>")
 
     # ---- 6 ----
-    add("<section><h2>6 &middot; The question, posed and not decided</h2>"
+    add("<section><h2>6 &middot; The question, posed &mdash; and ruled <b class='ok'>D-065</b></h2>"
         "<p>The derivation forces the shape (§3) and exposes the vocabulary gap (§4). What it cannot do is name "
         "the judgement words or define the tier ladder, because neither is grounded anywhere and inventing either "
-        "is the overclaim this batch exists to avoid. So stage 10.1 asks, and the build awaits the ruling.</p>"
-        "<h3>Q1 &middot; what closes the sufficiency judgement vocabulary?</h3>"
+        "is the overclaim this batch exists to avoid. So stage 10.1 asked &mdash; and the owner ruled both parts "
+        "at their single marked recommendation. The ruling is written beside each question rather than into it, "
+        "the way <span class='mono'>docs/18</span> keeps a question&rsquo;s ruling under its recommendation.</p>"
+        + verbatim("D-065 · the ruling, captured from docs/19 §6 and §6.3", RULING)
+        + "<h3>Q1 &middot; what closes the sufficiency judgement vocabulary? &mdash; <b class='ok'>ruled (a)</b></h3>"
         "<div class='card'>" + q1_table() + "</div>"
-        "<h3>Q2 &middot; what becomes of the Tier 0&ndash;4 research-depth ladder?</h3>"
+        "<h3>Q2 &middot; what becomes of the Tier 0&ndash;4 research-depth ladder? &mdash; <b class='ok'>ruled (a)</b></h3>"
         "<div class='card'>" + q2_table() + "</div>"
-        + "<p>If <b>Q1&nbsp;=&nbsp;(a)</b> and <b>Q2&nbsp;=&nbsp;(a)</b>, stage 10.2 (the build) closes the "
-        "vocabulary to two declared words, refuses everything else, leaves the tier ladder and the bar to Stage "
-        "11, and the meter is a real instrument without a single invented value. The two questions are separable: "
-        "Q1(c)/Q2(d) couple them, but the recommended readings do not.</p></section>")
+        + "<p><b>D-065 ruled Q1&nbsp;=&nbsp;(a) and Q2&nbsp;=&nbsp;(a)</b>, both at the marked recommendation. So "
+        "stage 10.2 (the build) closes the vocabulary to <b>two declared words</b> and refuses everything else, "
+        "leaves the <b>tier ladder</b> and the <b>bar</b> to Stage 11, and the meter becomes a real instrument "
+        "without a single invented value &mdash; <b>once the positive word Q1 (a) left open is supplied</b>. The "
+        "ruling settles the <i>shape</i> and leaves that one input, exactly as D-057 ruling 2 settled the "
+        "band&rsquo;s shape and left &ldquo;what becomes of <span class='mono'>confidence</span>&rdquo; for 8.8 to "
+        "ask; <span class='mono'>docs/19</span> §6.3 recommends <span class='mono'>SUFFICIENT</span> &mdash; the "
+        "antonym of the declared default and the root of the column&rsquo;s own name &mdash; and the build awaits "
+        "its confirmation. The two questions were separable: Q1(c)/Q2(d) would have coupled them, but the ruled "
+        "readings do not, so the ladder stays a depth axis Stage 11 may define and the vocabulary stays a "
+        "judgement stage 10.2 closes.</p></section>")
 
     # ---- 7 ----
     add("<section><h2>7 &middot; Limitations of this research</h2>"
         "<div class='card'>" + limitation_table() + "</div></section>")
 
-    add("<footer class='page-foot'><p>Stage 10.1 &middot; <b class='warn'>RESEARCH — QUESTION POSED, AWAITING "
-        "RULING</b> &middot; scope authority <span class='mono'>docs/16</span> §12.3 (D-057 ruling 4) &middot; "
+    add("<footer class='page-foot'><p>Stage 10.1 &middot; <b class='ok'>RESEARCH — RULED (D-065): Q1 (a) a closed "
+        "binary judgement vocabulary, Q2 (a) the Tier 0&ndash;4 ladder deferred to Stage 11</b> &middot; the build "
+        "(stage 10.2) is authorised in shape and gated on the positive word Q1 (a) left open, "
+        "<span class='mono'>docs/19</span> §6.3 recommending <span class='mono'>SUFFICIENT</span> &middot; "
+        "scope authority <span class='mono'>docs/16</span> §12.3 (D-057 ruling 4) &middot; "
         "the meter&rsquo;s <b>shape derived</b> from A-02+A-08, L-E and <span class='mono'>docs/10</span> §3.1&ndash;§3.2, "
         "its <b>vocabulary not invented</b> &middot; one value declared "
         "(<span class='mono'>INSUFFICIENT</span>), <span class='mono'>values=None</span>, and "
