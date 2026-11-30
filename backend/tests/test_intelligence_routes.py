@@ -29,7 +29,9 @@ from nexus.core.config import Settings
 from nexus.data.freshness import DataStatus
 from nexus.intelligence.dossier import (
     SUFFICIENCY_BASIS_KEY,
+    SUFFICIENCY_SUFFICIENT,
     SUFFICIENCY_TARGET_KEY,
+    SUFFICIENCY_VALUES,
     VENUE_MAPS_INSTRUMENT_KEY,
     open_dossier,
 )
@@ -153,7 +155,7 @@ class TestWhatIsServed:
         app, client = booted
         dossier_id = _open(
             app,
-            sufficiency="SUFFICIENT_FOR_REVIEW",
+            sufficiency=SUFFICIENCY_SUFFICIENT,
             sufficiency_basis="one okx ticker and one book snapshot, both LIVE",
             sufficiency_target="V1 evidence and data sufficiency, not a trade",
         )
@@ -165,7 +167,7 @@ class TestWhatIsServed:
         assert (served["state"], served["stance"]) == ("DRAFT", "ABSTAIN")
         assert served["summary"] == SUMMARY
         assert served["uncertainty"] == UNCERTAINTY
-        assert served["sufficiency"] == "SUFFICIENT_FOR_REVIEW"
+        assert served["sufficiency"] == SUFFICIENCY_SUFFICIENT
         assert served[SUFFICIENCY_BASIS_KEY] == "one okx ticker and one book snapshot, both LIVE"
         assert served[SUFFICIENCY_TARGET_KEY] == "V1 evidence and data sufficiency, not a trade"
         assert served["audit_ref"], "the run-record link docs/10 §3.1 asks for"
@@ -562,7 +564,7 @@ class TestTheGapsArePartOfTheResponse:
             assert invented not in served, invented
         assert "uncertainty" in served, "what is unresolved is served as itself, not as a counter-thesis"
 
-    def test_the_vocabularies_say_when_nothing_is_declared(self) -> None:
+    def test_the_vocabularies_say_what_is_declared_and_what_is_not(self) -> None:
         assert DOSSIER_VOCABULARIES["stance"]["values"] == [
             "ACCEPT",
             "REJECT",
@@ -573,8 +575,19 @@ class TestTheGapsArePartOfTheResponse:
             "ABSTAIN",
         ]
         assert DOSSIER_VOCABULARIES["stance"]["enforced_by"].startswith("the writer")
-        assert DOSSIER_VOCABULARIES["sufficiency"]["values"] is None
-        assert "stage 10" in DOSSIER_VOCABULARIES["sufficiency"]["source"]
+        # D-065 (Q1 a) closed the sufficiency vocabulary in stage 10.2: it now declares its two judgements
+        # rather than saying ``None``, and the writer refuses every string outside them — including the
+        # ``'85%'`` that leaked past the numeric guard. This assertion was ``values is None`` while the
+        # vocabulary was open; it is re-aimed to the closed set rather than left green under a name that
+        # would contradict the code, the overclaim this repository refuses.
+        assert DOSSIER_VOCABULARIES["sufficiency"]["values"] == list(SUFFICIENCY_VALUES)
+        assert DOSSIER_VOCABULARIES["sufficiency"]["values"] == ["INSUFFICIENT", "SUFFICIENT"]
+        assert "D-065" in DOSSIER_VOCABULARIES["sufficiency"]["source"]
+        assert "stage 10.2" in DOSSIER_VOCABULARIES["sufficiency"]["source"]
+        enforced = DOSSIER_VOCABULARIES["sufficiency"]["enforced_by"]
+        assert enforced.startswith("the writer"), "the writer, not the schema, closes the vocabulary"
+        assert "SUFFICIENCY_VALUES" in enforced
+        assert "'85%'" in enforced, "the leak the closed vocabulary refuses, named as undeclared not numeric"
         assert DOSSIER_VOCABULARIES["state"]["values"] is None
 
     def test_the_note_keeps_a_stance_from_reading_as_a_trade_signal(

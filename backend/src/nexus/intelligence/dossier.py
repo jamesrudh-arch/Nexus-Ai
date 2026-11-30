@@ -95,7 +95,9 @@ __all__ = [
     "DOSSIER_PREFIX",
     "SUFFICIENCY_BASIS_KEY",
     "SUFFICIENCY_INSUFFICIENT",
+    "SUFFICIENCY_SUFFICIENT",
     "SUFFICIENCY_TARGET_KEY",
+    "SUFFICIENCY_VALUES",
     "VENUE_MAPS_INSTRUMENT_KEY",
     "DossierReceipt",
     "open_dossier",
@@ -111,6 +113,21 @@ DOSSIER_PREFIX = "CASE"
 
 #: The schema's default, and the only value that needs no basis: it claims nothing.
 SUFFICIENCY_INSUFFICIENT = "INSUFFICIENT"
+
+#: The one positive judgement, and the closed vocabulary D-065 ruled (Q1 a). ``INSUFFICIENT`` claims
+#: nothing; ``SUFFICIENT`` claims a judgement and so needs both a basis and a target. The positive word is
+#: ``SUFFICIENT`` rather than an invented scale: it is the antonym of the declared default and the root of
+#: the column's own name (``dossier.sufficiency``), and what it is sufficient *for* is carried separately in
+#: ``sufficiency_target``. The open string the tests once probed with, ``'SUFFICIENT_FOR_REVIEW'``, was
+#: therefore wrong: it folded the target into the judgement. Closing the set is what turns the free-text
+#: field into a meter, and what refuses a number wearing a word (``'85%'``) because it is *not a declared*
+#: judgement rather than because it is a number — the leak ``docs/19`` §2.1 measured and §6.3 ruled closed.
+SUFFICIENCY_SUFFICIENT = "SUFFICIENT"
+
+#: The closed vocabulary, in the order the route declares it. A writer that refuses every string outside
+#: this tuple is the meter stage 10 was chartered to define; the *bar* (which judgement passes V1) stays
+#: Stage 11's per ``docs/10`` §3.2 and is not encoded here.
+SUFFICIENCY_VALUES = (SUFFICIENCY_INSUFFICIENT, SUFFICIENCY_SUFFICIENT)
 
 #: The pinned payload keys, named once so the writer and the route cannot drift apart.
 SUFFICIENCY_BASIS_KEY = "sufficiency_basis"
@@ -258,8 +275,17 @@ def open_dossier(
         raise ValueError(
             f"sufficiency must be a judgement, not a number; got {resolved_sufficiency!r}. docs/12 §1.3's "
             "law (A-02+A-08) is that no gate can be satisfied by a confidence value, and a numeric "
-            "sufficiency is a confidence value in a judgement's column — the meter stage 10 defines will "
-            "read this string, not the other way round"
+            "sufficiency is a confidence value in a judgement's column — the meter stage 10 defined (D-065) "
+            "reads this string, not the other way round"
+        )
+    if resolved_sufficiency not in SUFFICIENCY_VALUES:
+        raise ValueError(
+            f"sufficiency={resolved_sufficiency!r} is not a declared judgement; the closed vocabulary D-065 "
+            f"ruled (Q1 a) is {list(SUFFICIENCY_VALUES)}. This is the refusal that makes the column a meter "
+            "rather than a free-text field: a number wearing a word ('85%') is refused here because it is "
+            "not a declared judgement, not because _is_numeric caught it — float('85%') raises, so the "
+            "numeric guard above lets it through and this one does not. The bar (which judgement passes V1) "
+            "is Stage 11's per docs/10 §3.2 and is not this check"
         )
     if resolved_sufficiency != SUFFICIENCY_INSUFFICIENT and not (
         sufficiency_basis.strip() and sufficiency_target.strip()

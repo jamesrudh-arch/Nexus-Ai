@@ -47,6 +47,7 @@ from nexus.instruments.seed import seed_master
 from nexus.instruments.sessions import MarketCalendar
 from nexus.intelligence.dossier import (
     DOSSIER_EVENT_TYPE,
+    SUFFICIENCY_VALUES,
     VENUE_MAPS_INSTRUMENT_KEY,
     sufficiency_of,
 )
@@ -529,8 +530,14 @@ DOSSIER_VIEW_GAPS: tuple[dict[str, Any], ...] = (
     {
         "element": "research depth Tier 0–4",
         "asked_by": "docs/03 §7; docs/10 §3.1 (attention priorities)",
-        "why_not_servable": "no column, and no tier is defined anywhere in the repository",
-        "deferred_by": None,
+        "why_not_servable": (
+            "no column, and no tier is defined anywhere in the repository — four references across docs/ "
+            "and zero definitions, with docs/02:420 using 'Tier 4' inconsistently. D-065 (Q2 a) defers the "
+            "ladder rather than inventing it, because defining a tier here is the one thing stage 10 is "
+            "chartered not to do"
+        ),
+        "deferred_by": "Stage 11 — D-065 (Q2 a) defers the undefined ladder to where docs/10 §3.2 finalises "
+        "the gate definitions; stage 10 records it undefined and invents nothing",
     },
     {
         "element": "freshness",
@@ -557,11 +564,15 @@ DOSSIER_VIEW_GAPS: tuple[dict[str, Any], ...] = (
         "element": "knowledge-sufficiency meter",
         "asked_by": "docs/10 §3.1 (context rail: 'meter with stated basis and what it is sufficient for')",
         "why_not_servable": (
-            "the basis and the target are served as strings; the meter is not. docs/15 §6's L-E is "
-            "explicit that sufficiency stays a string until stage 10 defines the meter, and inventing a "
-            "scale here would put a number in front of a judgement this system cannot yet make"
+            "the meter is served and one half of it is not. D-065 (Q1 a) ruled the closed vocabulary and "
+            "stage 10.2 built it: sufficiency is a declared judgement (INSUFFICIENT or SUFFICIENT) served "
+            "with its basis and its target, so the rail's 'meter with stated basis and what it is sufficient "
+            "for' is servable. What is not served is the bar — the threshold that turns a judgement into a "
+            "V1 pass or fail — which docs/10 §3.2 reserves for Stage 11, and a judgement a writer asserts "
+            "is not yet a reading computed against that bar"
         ),
-        "deferred_by": "stage 10",
+        "deferred_by": "Stage 11 — the bar (what passes V1); the meter's vocabulary was closed by stage 10.2 "
+        "under D-065 (Q1 a)",
     },
     {
         "element": "beliefs with confidence band, validity interval and change conditions",
@@ -603,12 +614,15 @@ DOSSIER_VOCABULARIES: dict[str, dict[str, Any]] = {
         "enforced_by": "the writer (intelligence/dossier.py); the column is TEXT and the schema does not",
     },
     "sufficiency": {
-        "values": None,
-        "source": "none declared anywhere. The schema says only DEFAULT 'INSUFFICIENT', and docs/15 §6's "
-        "L-E keeps it a string until stage 10 defines the meter. A numeric value is refused by the "
-        "writer, because docs/12 §1.3's law is that no gate can be satisfied by a confidence value",
-        "enforced_by": "the writer refuses a number and refuses a claim above INSUFFICIENT with no basis "
-        "or no target",
+        "values": list(SUFFICIENCY_VALUES),
+        "source": "D-065 ruled the closed vocabulary (Q1 a) and stage 10.2 built it: INSUFFICIENT, which "
+        "claims nothing, plus SUFFICIENT, which claims a judgement and needs both a basis and a target. "
+        "docs/15 §6's L-E kept it a string until stage 10 defined the meter, and this is that definition; "
+        "a numeric value is still refused first, because docs/12 §1.3's law is that no gate can be "
+        "satisfied by a confidence value",
+        "enforced_by": "the writer (intelligence/dossier.py) refuses a number, then any string outside "
+        "SUFFICIENCY_VALUES — which refuses '85%' for being undeclared rather than numeric — and refuses "
+        "SUFFICIENT with no basis or no target",
     },
     "state": {
         "values": None,

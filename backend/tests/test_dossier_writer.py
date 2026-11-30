@@ -36,7 +36,9 @@ from nexus.intelligence.dossier import (
     DOSSIER_PREFIX,
     SUFFICIENCY_BASIS_KEY,
     SUFFICIENCY_INSUFFICIENT,
+    SUFFICIENCY_SUFFICIENT,
     SUFFICIENCY_TARGET_KEY,
+    SUFFICIENCY_VALUES,
     VENUE_MAPS_INSTRUMENT_KEY,
     DossierReceipt,
     open_dossier,
@@ -240,7 +242,16 @@ class TestTheStanceVocabularyIsTheOneTheRepositoryAlreadyDeclares:
         store.close()
 
 
-class TestSufficiencyStaysAStringUntilStage10DefinesTheMeter:
+class TestTheSufficiencyVocabularyIsClosed:
+    """D-065 (Q1 a) closed the vocabulary stage 10 was chartered to define: ``INSUFFICIENT``, which claims
+    nothing, plus ``SUFFICIENT``, which claims a judgement and needs both a basis and a target. The class
+    name was ``TestSufficiencyStaysAStringUntilStage10DefinesTheMeter`` while the vocabulary was open and any
+    non-numeric string was "a judgement"; the meter is defined now, so the name and these tests are re-aimed
+    to the closed set rather than left green under a name that contradicts the code — the overclaim this
+    repository refuses. The arbitrary ``'SUFFICIENT_FOR_REVIEW'`` the open-vocabulary tests probed with is
+    itself refused now, and that refusal is asserted below: it folded the *target* into the *judgement*, which
+    is what ``sufficiency_target`` is for."""
+
     def test_insufficient_needs_neither_basis_nor_target(self, tmp_path: Path) -> None:
         """It claims nothing, so there is nothing to justify."""
         audit, store = _booted(tmp_path)
@@ -263,7 +274,7 @@ class TestSufficiencyStaysAStringUntilStage10DefinesTheMeter:
             _open(
                 audit,
                 store,
-                sufficiency="SUFFICIENT_FOR_REVIEW",
+                sufficiency=SUFFICIENCY_SUFFICIENT,
                 sufficiency_basis=basis,
                 sufficiency_target=target,
             )
@@ -274,14 +285,14 @@ class TestSufficiencyStaysAStringUntilStage10DefinesTheMeter:
         receipt = _open(
             audit,
             store,
-            sufficiency="SUFFICIENT_FOR_REVIEW",
+            sufficiency=SUFFICIENCY_SUFFICIENT,
             sufficiency_basis="one okx ticker and one order-book snapshot, both LIVE",
             sufficiency_target="V1 evidence and data sufficiency for a research case, not for a trade",
         )
         row = store.get_dossier(receipt.dossier_id)
         assert row is not None
         assert sufficiency_of(row) == {
-            "sufficiency": "SUFFICIENT_FOR_REVIEW",
+            "sufficiency": SUFFICIENCY_SUFFICIENT,
             SUFFICIENCY_BASIS_KEY: "one okx ticker and one order-book snapshot, both LIVE",
             SUFFICIENCY_TARGET_KEY: "V1 evidence and data sufficiency for a research case, not for a trade",
         }
@@ -318,6 +329,41 @@ class TestSufficiencyStaysAStringUntilStage10DefinesTheMeter:
         row = store.get_dossier(receipt.dossier_id)
         assert row is not None
         assert row["payload"][VENUE_MAPS_INSTRUMENT_KEY] is True
+        store.close()
+
+    def test_the_declared_vocabulary_is_exactly_insufficient_and_sufficient(self) -> None:
+        """D-065 (Q1 a) closed the vocabulary to two declared judgements; nothing else is in the set."""
+        assert SUFFICIENCY_VALUES == (SUFFICIENCY_INSUFFICIENT, SUFFICIENCY_SUFFICIENT)
+        assert SUFFICIENCY_INSUFFICIENT == "INSUFFICIENT"
+        assert SUFFICIENCY_SUFFICIENT == "SUFFICIENT"
+
+    @pytest.mark.parametrize("value", ["SUFFICIENT_FOR_REVIEW", "MAYBE", "READY", "PARTIAL", "sufficient"])
+    def test_a_word_outside_the_vocabulary_is_refused(self, tmp_path: Path, value: str) -> None:
+        """A judgement nobody declared is refused — including the arbitrary word the open vocabulary used to
+        accept. Case is not folded: the vocabulary is the two declared strings, not a suggestion."""
+        audit, store = _booted(tmp_path)
+        with pytest.raises(ValueError, match="not a declared judgement"):
+            _open(
+                audit,
+                store,
+                sufficiency=value,
+                sufficiency_basis="a basis",
+                sufficiency_target="a target",
+            )
+        store.close()
+
+    def test_a_percentage_is_refused_as_undeclared_not_as_numeric(self, tmp_path: Path) -> None:
+        """The stage-10.1 leak: ``'85%'`` is not numeric (``float('85%')`` raises), so the numeric guard does
+        not catch it — the closed vocabulary does, and refuses it as a judgement nobody declared."""
+        audit, store = _booted(tmp_path)
+        with pytest.raises(ValueError, match="not a declared judgement"):
+            _open(
+                audit,
+                store,
+                sufficiency="85%",
+                sufficiency_basis="a basis",
+                sufficiency_target="a target",
+            )
         store.close()
 
 
