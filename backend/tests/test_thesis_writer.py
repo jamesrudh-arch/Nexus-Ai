@@ -950,8 +950,14 @@ class TestF30TheUncertaintyHasNowhereToLive:
 class TestWhatThisWriterIsNotWiredTo:
     """Four writers in this package and no caller in ``src/nexus`` for any of them."""
 
-    def test_nothing_in_src_calls_record_thesis(self) -> None:
-        """Four writers, no callers — asserted against *calls*, never against the word.
+    def test_the_only_caller_in_src_is_the_decision_pipeline(self) -> None:
+        """Four writers, one caller — asserted against *calls*, never against the word.
+
+        The decision pipeline (``intelligence/pipeline.py``) is the A-08 chain that proposes one candidate
+        thesis per observation, at ABSTAIN, citing the evidence; the action is verified by the gates and
+        never stored on the row. This test asserted *no* caller while the four writers were unwired and now
+        asserts the pipeline is the *only* one, so a second path that records a thesis outside the gated
+        chain is caught rather than waved through.
 
         A substring scan fails here for a reason this repository has already paid for: prose that names
         the thing it forbids. ``operational.py``'s F-29 comment names ``record_thesis`` to say which
@@ -967,13 +973,18 @@ class TestWhatThisWriterIsNotWiredTo:
                 name = node.func.id if isinstance(node.func, ast.Name) else None
                 name = name or (node.func.attr if isinstance(node.func, ast.Attribute) else None)
                 if name == "record_thesis":
-                    callers.append(f"{path.name}:{node.lineno}")
-        assert not callers, callers
+                    callers.append(path.name)
+        assert callers == ["pipeline.py"], callers
 
-    def test_the_package_still_says_so(self) -> None:
+    def test_the_package_says_the_pipeline_wires_them(self) -> None:
+        """The package docstring claimed "All four are built and none is wired" while that was true. The
+        decision pipeline wires them, so the docstring now says so, and this test pins the new claim rather
+        than leaving the old one green against a tree that contradicts it — the overclaim this repository
+        refuses."""
         text = (SOURCE_ROOT / "nexus/intelligence/__init__.py").read_text(encoding="utf-8")
-        assert "none is wired" in text
         assert "All four are built" in text
+        assert "wires them" in text and "DecisionPipeline" in text
+        assert "none is wired" not in text, "the package no longer claims the four writers are unwired"
 
     def test_the_projection_alone_still_lands_the_row(self, tmp_path: Path) -> None:
         """``project()`` is reachable with the same payload, which is what makes replay possible at all."""

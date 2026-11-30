@@ -1104,10 +1104,13 @@ class TestAConfidenceBandIsTwoEndpointsBesideThePoint:
 
 
 class TestWhatThisWriterDoesNotDo:
-    def test_nothing_in_src_calls_it_yet(self) -> None:
-        """The same limitation Stage 8.2 recorded for ``record_evidence`` and 8.3 for ``open_dossier``,
-        stated as a property of the tree rather than as a count that goes stale. Wiring it means deciding
-        what the system should remember, and no ruling has made that decision."""
+    def test_the_only_caller_in_src_is_the_decision_pipeline(self) -> None:
+        """The same limitation Stage 8.2 recorded for ``record_evidence`` and 8.3 for ``open_dossier``:
+        wiring it means deciding what the system should remember. The decision pipeline
+        (``intelligence/pipeline.py``) is that decision — it records one belief per observation, citing the
+        evidence, with the band, interval and change conditions ``docs/10`` §3.1 requires. This test
+        asserted ``callers == []`` while that was true; it now asserts the pipeline is the *only* caller,
+        so a second path that writes a belief outside the gated chain is caught rather than waved through."""
         root = Path(__file__).resolve().parents[1] / "src" / "nexus"
         callers = [
             path.relative_to(root).as_posix()
@@ -1116,7 +1119,7 @@ class TestWhatThisWriterDoesNotDo:
             and "intelligence/__init__.py" not in path.as_posix()
             and "record_memory_item(" in path.read_text(encoding="utf-8")
         ]
-        assert callers == [], callers
+        assert callers == ["intelligence/pipeline.py"], callers
 
     def test_no_route_serves_a_memory_item(self) -> None:
         """Recordable and not readable over HTTP, which is why the beliefs ``view_gap`` stays open after

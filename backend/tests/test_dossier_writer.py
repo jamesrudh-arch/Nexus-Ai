@@ -678,10 +678,14 @@ class TestReadsOrderingAndFiltering:
 
 
 class TestWhatThisWriterDoesNotDo:
-    def test_nothing_in_src_calls_it_yet(self) -> None:
-        """The same limitation Stage 8.2 recorded for ``record_evidence``, stated as a property of the
-        tree rather than as a count that goes stale: the writer exists and is unwired on purpose,
-        because wiring it means deciding what the system should research."""
+    def test_the_only_caller_in_src_is_the_decision_pipeline(self) -> None:
+        """Stage 8.2 recorded this writer as unwired on purpose, because wiring it means deciding what the
+        system should research. The decision pipeline (``intelligence/pipeline.py``) is that decision: it
+        is the A-08 chain that opens one dossier per observation so the gates have a research case to
+        verify. This test asserted ``callers == []`` while that was true; it now asserts the pipeline is
+        the *only* caller, so a second path that opens a dossier outside the gated chain is caught rather
+        than waved through. The re-aim is the wiring, not a relaxation — the writer is still called from
+        exactly one place, and that place is the one A-08 routes intelligence through."""
         root = Path(__file__).resolve().parents[1] / "src" / "nexus"
         callers = [
             path.relative_to(root).as_posix()
@@ -690,7 +694,7 @@ class TestWhatThisWriterDoesNotDo:
             and "intelligence/__init__.py" not in path.as_posix()
             and "open_dossier(" in path.read_text(encoding="utf-8")
         ]
-        assert callers == [], callers
+        assert callers == ["intelligence/pipeline.py"], callers
 
     def test_no_counter_thesis_or_tier_column_was_invented(self, tmp_path: Path) -> None:
         """``docs/03`` J-04 asks the view for a counter-thesis and ``docs/10`` §3.1 for research depth
